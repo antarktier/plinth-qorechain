@@ -23,6 +23,7 @@ import {
   type Network,
   type PoolIntent,
 } from "./protocol";
+import { Select } from "./Select";
 import { amount } from "./Ticket";
 import { Account, errorText, Pane, Tx, units } from "./ui";
 import type { Session } from "./wallet";
@@ -266,20 +267,13 @@ export function Escrow({
             <Tabs.Content value={operation}>
               <form className="body escrow-form" onSubmit={transact}>
                 <div className="two">
-                  <label htmlFor="escrow-asset">
-                    Asset
-                    <select
-                      id="escrow-asset"
-                      value={assetIndex}
-                      onChange={(e) => setAssetIndex(Number(e.target.value))}
-                    >
-                      {assets.map((asset, index) => (
-                        <option key={asset.address} value={index}>
-                          {asset.symbol}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <Select
+                    id="escrow-asset"
+                    label="Asset"
+                    value={assetIndex}
+                    onValueChange={setAssetIndex}
+                    options={assets.map(({ symbol }, value) => ({ value, label: symbol }))}
+                  />
                   <label htmlFor="escrow-amount">
                     Amount ({asset.symbol})
                     <input
@@ -530,22 +524,25 @@ export function Verification({
           </p>
         )}
         {intents.length > 0 && (
-          <label htmlFor="verify-order">
-            Order to verify
-            <select
-              id="verify-order"
-              value={selected}
-              onChange={(e) => onSelect(e.target.value)}
-              disabled={busy}
-            >
-              <option value="">Select an order</option>
-              {intents.map(({ id, intent: { order } }) => (
-                <option value={id} key={id}>
-                  {order.trader.slice(0, 10)}… #{order.nonce}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            id="verify-order"
+            label="Order to verify"
+            value={current?.id ?? null}
+            onValueChange={onSelect}
+            placeholder="Select an order"
+            disabled={busy}
+            options={[
+              { value: "", label: "Select an order" },
+              ...intents.map(({ id, intent: { order } }) => ({
+                value: id,
+                label: (
+                  <code>
+                    {order.trader.slice(0, 10)}… #{order.nonce}
+                  </code>
+                ),
+              })),
+            ]}
+          />
         )}
         {current && (
           <button disabled={busy} onClick={() => void verify()}>

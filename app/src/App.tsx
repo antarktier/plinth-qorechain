@@ -15,6 +15,7 @@ import {
   type Network,
   type PoolIntent,
 } from "./protocol";
+import { Select } from "./Select";
 import { Ticket } from "./Ticket";
 import { Account, errorText, timeNow, Tx } from "./ui";
 import { connectWallet, type Session } from "./wallet";
@@ -97,22 +98,19 @@ export function App() {
         </svg>
         <strong>Plinth</strong>
       </div>
-      <label className="network-control" htmlFor="network-mode">
-        <span className="sr-only">Network mode</span>
-        <select
-          id="network-mode"
-          value={mode}
-          onChange={(e) => void switchMode(e.target.value as "local" | "diana")}
-        >
-          {mode === "loading" && (
-            <option value="loading" disabled>
-              Detecting network…
-            </option>
-          )}
-          <option value="diana">QoreChain Diana</option>
-          <option value="local">Local Devnet</option>
-        </select>
-      </label>
+      <Select<"local" | "diana">
+        id="network-mode"
+        label="Network mode"
+        labelHidden
+        className="network-control"
+        value={mode === "loading" ? null : mode}
+        placeholder="Detecting network…"
+        onValueChange={(value) => void switchMode(value)}
+        options={[
+          { value: "diana", label: "QoreChain Diana" },
+          { value: "local", label: "Local Devnet" },
+        ]}
+      />
       {wallet}
     </header>
   );
@@ -454,22 +452,22 @@ function Terminal({
       {header(
         <div className="connect">
           {local && (
-            <label htmlFor="dev-trader">
-              <span className="sr-only">Dev trader</span>
-              <select
-                id="dev-trader"
-                value={devAccount}
-                disabled={connecting}
-                onChange={(e) => {
-                  setDevAccount(Number(e.target.value));
-                  setSession(undefined);
-                }}
-              >
-                <option value={0}>Dev trader A</option>
-                <option value={1}>Dev trader B</option>
-                <option value={2}>Dev trader C</option>
-              </select>
-            </label>
+            <Select
+              id="dev-trader"
+              label="Dev trader"
+              labelHidden
+              value={devAccount}
+              disabled={connecting}
+              onValueChange={(value) => {
+                setDevAccount(value);
+                setSession(undefined);
+              }}
+              options={[
+                { value: 0, label: "Dev trader A" },
+                { value: 1, label: "Dev trader B" },
+                { value: 2, label: "Dev trader C" },
+              ]}
+            />
           )}
           <button
             className={session ? "" : "primary"}

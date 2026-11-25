@@ -21,14 +21,14 @@ The visual direction is low energy, varied rhythm, and no decorative motion. The
 
 ## ISO standards
 
-| Standard      | Implementation                                                                                                                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| ISO 9241-11   | The Anvil browser test measures task completion from wallet connection through signing, settlement, verification, and escrow changes. Quotes, nonce fill, and filters reduce effort. Satisfaction still needs trader feedback. |
-| ISO 9241-110  | Task order, explicit labels, and token units support learning and expectations. Native controls and tabs, reset, validation, cancellation, and trader and filter selection support control, recovery, and individual choices.  |
-| ISO 9241-112  | Headings and tonal surfaces separate tasks. Numbers align in tables, textual statuses accompany color, and empty records stay hidden.                                                                                          |
-| ISO 9241-210  | The design follows two user tasks, placing orders and inspecting execution. The seeded Anvil workflow gives reviewers a repeatable scenario for evaluating both.                                                               |
-| ISO 9241-220  | Versioned tokens, reusable UI primitives, a documented workflow, and CI browser checks support repeatable review.                                                                                                              |
-| ISO/IEC 25010 | Foundry, unit, and browser tests cover protocol behavior. Semantic controls and axe checks address accessibility. Shared tokens and separate ticket, market, and account components support maintenance.                       |
+| Standard      | Implementation                                                                                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ISO 9241-11   | The Anvil browser test measures task completion from wallet connection through signing, settlement, verification, and escrow changes. Quotes, nonce fill, and filters reduce effort. Satisfaction still needs trader feedback.  |
+| ISO 9241-110  | Task order, explicit labels, and token units support learning and expectations. Labelled controls and tabs, reset, validation, cancellation, and trader and filter selection support control, recovery, and individual choices. |
+| ISO 9241-112  | Headings and tonal surfaces separate tasks. Numbers align in tables, textual statuses accompany color, and empty records stay hidden.                                                                                           |
+| ISO 9241-210  | The design follows two user tasks, placing orders and inspecting execution. The seeded Anvil workflow gives reviewers a repeatable scenario for evaluating both.                                                                |
+| ISO 9241-220  | Versioned tokens, reusable UI primitives, a documented workflow, and CI browser checks support repeatable review.                                                                                                               |
+| ISO/IEC 25010 | Foundry, unit, and browser tests cover protocol behavior. Semantic controls and axe checks address accessibility. Shared tokens and separate ticket, market, and account components support maintenance.                        |
 
 ## Content standards
 
@@ -59,6 +59,8 @@ Chromium checks the Anvil flow, keyboard entry and tabs, zero serious or critica
 - **NN/g visual hierarchy, five principles of visual design, and information architecture** inform scale, contrast, alignment, proximity, and similarity. The page title anchors the workspace. Columns follow the tasks, headings align with their forms, and section navigation follows the trading sequence. Order book numbers align for comparison. The ring pairs direction with a labeled legend and conservation table.
 
 ## Tokens
+
+The shared terminal picker follows the [WAI-ARIA APG select-only combobox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) with a labelled listbox. Tab reaches the trigger, Enter or Space opens it, and arrows, Home, End, and typeahead move through options. Enter commits the choice and Escape closes the list without changing the selection. The chevron marks the popup control and a check marks the selected option. The 48px trigger and top-layer menu use 4px corners, the control border, and cobalt focus and selection tokens. The popup flips or scrolls to fit the viewport.
 
 The source of truth is [app/src/tokens.css](app/src/tokens.css).
 

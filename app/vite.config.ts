@@ -20,7 +20,8 @@ export default defineConfig({
         // React Server Component directives have no effect in this client-only app.
         if (
           warning.code === "MODULE_LEVEL_DIRECTIVE" &&
-          warning.id?.includes("/node_modules/@radix-ui/")
+          (warning.id?.includes("/node_modules/@radix-ui/") ||
+            warning.id?.includes("/node_modules/@base-ui/"))
         )
           return;
         if (

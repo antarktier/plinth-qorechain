@@ -10,6 +10,7 @@ import {
   type Fill,
   type PoolIntent,
 } from "./protocol";
+import { Select } from "./Select";
 import { errorText, Pane, rate, timeNow, units } from "./ui";
 import type { Session } from "./wallet";
 
@@ -109,6 +110,7 @@ export function Ticket({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"nonce" | "order">();
   const [balance, setBalance] = useState<{ asset: Address; amount: bigint }>();
+  const assetOptions = assets.map(({ symbol }, value) => ({ value, label: symbol }));
   const sell = assets[sellIndex] ?? assets[0];
   const buy = assets[buyIndex] ?? assets[0];
 
@@ -320,20 +322,13 @@ export function Ticket({
       <form className="ticket body" onSubmit={submit}>
         <fieldset className="field-pair">
           <legend className="sr-only">Trading pair</legend>
-          <label htmlFor="sell-asset">
-            Sell asset
-            <select
-              id="sell-asset"
-              value={sellIndex}
-              onChange={(e) => setSell(Number(e.target.value))}
-            >
-              {assets.map((a, i) => (
-                <option value={i} key={a.address}>
-                  {a.symbol}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            id="sell-asset"
+            label="Sell asset"
+            value={sellIndex}
+            onValueChange={setSell}
+            options={assetOptions}
+          />
           <button
             className="swap"
             type="button"
@@ -347,21 +342,14 @@ export function Ticket({
           >
             <ArrowDownUp size={14} />
           </button>
-          <label htmlFor="buy-asset">
-            Buy asset
-            <select
-              id="buy-asset"
-              {...fieldError("buy-asset")}
-              value={buyIndex}
-              onChange={(e) => setBuy(Number(e.target.value))}
-            >
-              {assets.map((a, i) => (
-                <option value={i} key={a.address}>
-                  {a.symbol}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            id="buy-asset"
+            label="Buy asset"
+            {...fieldError("buy-asset")}
+            value={buyIndex}
+            onValueChange={setBuy}
+            options={assetOptions}
+          />
         </fieldset>
         <div className="two">
           <div className="field">
@@ -400,16 +388,19 @@ export function Ticket({
             </div>
           </dl>
         )}
-        <label htmlFor="deadline">
-          Deadline
-          <select id="deadline" value={duration} onChange={(e) => setDuration(e.target.value)}>
-            <option value="300">5 minutes</option>
-            <option value="900">15 minutes</option>
-            <option value="3600">1 hour</option>
-            <option value="86400">24 hours</option>
-            <option value="custom">Custom Unix timestamp</option>
-          </select>
-        </label>
+        <Select
+          id="deadline"
+          label="Deadline"
+          value={duration}
+          onValueChange={setDuration}
+          options={[
+            { value: "300", label: "5 minutes" },
+            { value: "900", label: "15 minutes" },
+            { value: "3600", label: "1 hour" },
+            { value: "86400", label: "24 hours" },
+            { value: "custom", label: "Custom Unix timestamp" },
+          ]}
+        />
         {duration === "custom" && (
           <label htmlFor="custom-deadline">
             Unix timestamp

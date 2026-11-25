@@ -65,6 +65,13 @@ const pooled: PoolIntent = {
   status: "open",
 };
 
+function chooseOption(control: HTMLElement, name: string | RegExp) {
+  fireEvent.click(control);
+  const option = screen.getByRole("option", { name });
+  fireEvent.pointerDown(option);
+  fireEvent.click(option);
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -113,6 +120,13 @@ describe("intent ticket", () => {
     await waitFor(() =>
       expect((screen.getByRole("textbox", { name: "Nonce" }) as HTMLInputElement).value).toBe("2"),
     );
+    const sellAsset = screen.getByRole("combobox", { name: "Sell asset" });
+    chooseOption(sellAsset, "PLB");
+    expect(screen.getByLabelText("Sell amount (PLB)")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Buy asset" }).getAttribute("aria-invalid")).toBe(
+      "true",
+    );
+    chooseOption(sellAsset, "QOR");
     fireEvent.change(screen.getByLabelText(/^Sell amount/), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText(/^Minimum buy/), { target: { value: "4" } });
     expect((await screen.findByText("4", { exact: true })).closest("dd")?.textContent).toBe(
@@ -199,7 +213,10 @@ it("filters the pool and renders confirmed ring conservation", () => {
     <Market
       intents={[pooled]}
       batches={[]}
-      chainBatches={[chainBatch]}
+      chainBatches={[
+        chainBatch,
+        { ...chainBatch, txHash: `0x${"2".repeat(64)}`, count: 1, fills: [filled] },
+      ]}
       assets={network.assets}
       events={[]}
       now={0}
@@ -220,6 +237,8 @@ it("filters the pool and renders confirmed ring conservation", () => {
   expect(screen.queryByRole("region", { name: "Live activity" })).toBeNull();
   expect(screen.getByRole("img", { name: "Directed settlement ring" })).toBeTruthy();
   expect(screen.getAllByRole("cell", { name: "Balanced" })).toHaveLength(2);
+  chooseOption(screen.getByRole("combobox", { name: "Batch" }), /0x222/);
+  expect(screen.getByText("1 on-chain fills")).toBeTruthy();
 });
 
 it("reads escrow amounts, nonces, and PQC key metadata and verifies a pooled intent", async () => {

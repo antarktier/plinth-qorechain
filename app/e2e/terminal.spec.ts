@@ -1,5 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function expectAccessible(page: Page, state: string) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"])
+    .analyze();
+  expect(
+    violations.filter(({ impact }) => impact === "serious" || impact === "critical"),
+    `axe violations at ${page.viewportSize()?.width}px (${state})`,
+  ).toEqual([]);
+}
 
 test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
   const errors: string[] = [];
@@ -14,6 +24,13 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
   await expect(page.getByText("Solver feed live", { exact: true })).toBeVisible();
+  const network = page.getByRole("combobox", { name: "Network mode" });
+  await network.click();
+  await expect(page.getByRole("option", { name: "QoreChain Diana" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(network).toHaveText("Local Devnet");
+  await page.getByRole("combobox", { name: "Dev trader" }).click();
+  await page.getByRole("option", { name: "Dev trader A" }).click();
   await page.getByRole("button", { name: "Connect dev wallet" }).click();
   const escrow = page.getByRole("region", { name: "Escrow balances" });
   await expect(escrow.getByTestId("escrow-QOR")).toHaveText("975");
@@ -22,8 +39,47 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
   const verification = page.getByRole("region", { name: "PQC verification" });
   await expect(verification.getByText("2,592 B")).toBeVisible();
   const ticket = page.getByRole("region", { name: "Trade ticket" });
+  const deadline = ticket.getByRole("combobox", { name: "Deadline" });
+  const fifteenMinutes = page.getByRole("option", { name: "15 minutes", exact: true });
+  const fiveMinutes = page.getByRole("option", { name: "5 minutes", exact: true });
+  const customDeadline = page.getByRole("option", { name: "Custom Unix timestamp" });
+  await ticket.getByRole("textbox", { name: "Nonce", exact: true }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(deadline).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(deadline).toHaveAttribute("aria-expanded", "true");
+  await expect(fifteenMinutes).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(customDeadline).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(deadline).toBeFocused();
+  await expect(deadline).toHaveText("15 minutes");
+  await page.keyboard.press("Enter");
+  await expect(fifteenMinutes).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(fiveMinutes).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(fifteenMinutes).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(fiveMinutes).toBeFocused();
+  await page.keyboard.press("c");
+  await expect(customDeadline).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(deadline).toBeFocused();
+  await expect(ticket.getByRole("textbox", { name: "Unix timestamp" })).toBeVisible();
+  await deadline.click();
+  await fifteenMinutes.click();
+  await expect(deadline).toBeFocused();
+  const nonce = ticket.getByRole("textbox", { name: "Nonce", exact: true });
+  await page.keyboard.press("Enter");
+  await expect(fifteenMinutes).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(nonce).toBeFocused();
+  await expect(deadline).toHaveAttribute("aria-expanded", "false");
+  await ticket.getByRole("combobox", { name: "Buy asset" }).click();
+  await page.getByRole("option", { name: "PLB", exact: true }).click();
   await ticket.getByRole("button", { name: "Fill unused nonce" }).click();
-  await expect(ticket.getByRole("textbox", { name: "Nonce", exact: true })).toHaveValue("1");
+  await expect(nonce).toHaveValue("1");
   await ticket.getByLabel("Sell amount").fill("100");
   await ticket.getByLabel("Minimum buy").fill("100");
   await expect(ticket.getByText("Estimated match")).toBeVisible();
@@ -34,6 +90,11 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
     page.getByRole("region", { name: "Live activity" }).getByText("Order accepted"),
   ).toBeVisible();
   const pool = page.getByRole("region", { name: "Order book" });
+  const pair = pool.getByRole("combobox", { name: "Pair", exact: true });
+  await pair.click();
+  await page.getByRole("option", { name: "QOR / PLB", exact: true }).click();
+  await expect(pair).toHaveText("QOR / PLB");
+  await pool.getByRole("button", { name: "Clear filters" }).click();
   await pool.getByRole("tab", { name: "All", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(pool.getByRole("tab", { name: "Open", exact: true })).toHaveAttribute(
@@ -41,6 +102,13 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
     "true",
   );
   await pool.getByRole("button", { name: /Inspect QOR \/ PLB order/ }).click();
+  const verifyOrder = verification.getByRole("combobox", { name: "Order to verify" });
+  await verifyOrder.click();
+  const selectedOrder = await page.getByRole("option", { selected: true }).innerText();
+  await page.getByRole("option", { name: "Select an order" }).click();
+  await expect(verifyOrder).toHaveText("Select an order");
+  await verifyOrder.click();
+  await page.getByRole("option", { name: selectedOrder, exact: true }).click();
   await verification.getByRole("button", { name: "Verify signature" }).click();
   await expect(verification.getByRole("status")).toHaveText(
     "ML-DSA-87 valid · Anvil mock accepted",
@@ -63,7 +131,9 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
   await escrow.getByRole("textbox", { name: "On-chain nonce" }).fill("1");
   await escrow.getByRole("button", { name: "Check nonce" }).click();
   await expect(escrow.getByText("Nonce #1 used")).toBeVisible();
-  await escrow.getByRole("combobox", { name: "Asset", exact: true }).selectOption({ label: "PLB" });
+  const escrowAsset = escrow.getByRole("combobox", { name: "Asset", exact: true });
+  await escrowAsset.click();
+  await page.getByRole("option", { name: "PLB", exact: true }).click();
   await escrow.getByLabel(/^Amount \(/).fill("3");
   await escrow.getByRole("button", { name: "Deposit to escrow" }).click();
   await expect(escrow.getByTestId("escrow-PLB").getByText("1,128", { exact: true })).toBeVisible();
@@ -72,7 +142,8 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
   await escrow.getByRole("button", { name: "Withdraw from escrow" }).click();
   await expect(escrow.getByTestId("escrow-PLB").getByText("1,125", { exact: true })).toBeVisible();
   await escrow.getByRole("tab", { name: "Deposit" }).click();
-  await escrow.getByRole("combobox", { name: "Asset", exact: true }).selectOption({ label: "QOR" });
+  await escrowAsset.click();
+  await page.getByRole("option", { name: "QOR", exact: true }).click();
   await escrow.getByLabel(/^Amount \(/).fill("2");
   await escrow.getByRole("button", { name: "Deposit to escrow" }).click();
   await expect(escrow.getByTestId("escrow-QOR")).toHaveText("877");
@@ -85,20 +156,38 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize({ width, height });
-    const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"])
-      .analyze();
-    expect(
-      results.violations.filter(({ impact }) => impact === "serious" || impact === "critical"),
-      `axe violations at ${width}px`,
-    ).toEqual([]);
+    await expectAccessible(page, "closed");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
-    if (process.env.PLINTH_E2E_SCREENSHOT) {
-      const path = process.env.PLINTH_E2E_SCREENSHOT.replace(/\.png$/, "");
+    await expect(page.locator("select")).toHaveCount(0);
+    const path = process.env.PLINTH_E2E_SCREENSHOT?.replace(/\.png$/, "");
+    if (path) {
       await page.screenshot({ path: `${path}-${width}.png`, fullPage: true });
     }
+    const trigger = width === 390 ? escrowAsset : deadline;
+    const menuName = width === 390 ? "Asset" : "Deadline";
+    await trigger.evaluate((element) =>
+      window.scrollBy(0, element.getBoundingClientRect().bottom - window.innerHeight + 24),
+    );
+    await trigger.click();
+    const listbox = page.getByRole("listbox", { name: menuName });
+    await expect(listbox).toBeVisible();
+    if (width === 390) await expect(listbox).toHaveAttribute("data-side", "top");
+    const bounds = (await listbox.boundingBox())!;
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await expectAccessible(page, "listbox open");
+    if (path) {
+      await page.screenshot({ path: `${path}-${width}-select.png` });
+    }
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
   }
   expect(errors).toEqual([]);
 });

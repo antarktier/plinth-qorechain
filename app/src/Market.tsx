@@ -3,6 +3,7 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { GitMerge } from "lucide-react";
 import type { Address, Hex } from "viem";
 import type { Asset, Batch, Fill, PoolIntent } from "./protocol";
+import { Select } from "./Select";
 import { Account, exactUnits, Pane, rate, short, Tx, units } from "./ui";
 
 export type ChainFill = Fill & {
@@ -128,15 +129,16 @@ export function Market({
               </Tabs.List>
               <Tabs.Content value={status}>
                 <div className="filters">
-                  <label htmlFor="market-pair">
-                    Pair{" "}
-                    <select id="market-pair" value={pair} onChange={(e) => setPair(e.target.value)}>
-                      <option value="">All pairs</option>
-                      {pairs.map((value) => (
-                        <option key={value}>{value}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <Select
+                    id="market-pair"
+                    label="Pair"
+                    value={pair}
+                    onValueChange={setPair}
+                    options={[
+                      { value: "", label: "All pairs" },
+                      ...pairs.map((value) => ({ value, label: value })),
+                    ]}
+                  />
                   <label htmlFor="market-trader">
                     Trader address{" "}
                     <input
@@ -261,20 +263,20 @@ export function Market({
         {selected && (
           <div className="batch-tools">
             {records.length > 1 && (
-              <label htmlFor="batch-record">
-                Batch{" "}
-                <select
-                  id="batch-record"
-                  value={selected.id}
-                  onChange={(e) => setBatchId(e.target.value)}
-                >
-                  {records.map(({ id, batch, chain }) => (
-                    <option key={id} value={id}>
-                      {short(id)} · {chain ? "settled" : batch?.status}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Select
+                id="batch-record"
+                label="Batch"
+                value={selected.id}
+                onValueChange={setBatchId}
+                options={records.map(({ id, batch, chain }) => ({
+                  value: id,
+                  label: (
+                    <>
+                      <code>{short(id)}</code> · {chain ? "settled" : batch?.status}
+                    </>
+                  ),
+                }))}
+              />
             )}
             <span>
               {selected.chain
