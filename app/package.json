@@ -21,6 +21,7 @@
     "viem": "^2.58.6"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.61",
     "@tailwindcss/vite": "^4",
     "@testing-library/react": "^16",

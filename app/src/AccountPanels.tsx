@@ -100,14 +100,32 @@ export function Escrow({
     };
   }, [session, assets, settlement, client, revision]);
 
+  const asset = assets[assetIndex];
+  const available =
+    operation === "withdraw" ? rows?.[assetIndex]?.escrow : rows?.[assetIndex]?.wallet;
+  let amountError = "";
+  if (value) {
+    try {
+      const quantity = amount(value, asset.decimals);
+      if (quantity === 0n) throw new Error("Enter an amount greater than zero.");
+      if (available !== undefined && quantity > available)
+        throw new Error(
+          operation === "withdraw"
+            ? "Enter an amount within your escrow balance."
+            : "Enter an amount within your wallet balance.",
+        );
+    } catch (failure) {
+      amountError = errorText(failure);
+    }
+  }
+
   async function transact(event: FormEvent) {
     event.preventDefault();
-    if (!session || !settlement) return;
+    if (!session || !settlement || busy || !value || amountError) return;
     setBusy(true);
     setTx(undefined);
     setError("");
     try {
-      const asset = assets[assetIndex];
       const quantity = amount(value, asset.decimals);
       if (!quantity) throw new Error("Enter a positive amount.");
       const wallet = await session.wallet();
@@ -185,103 +203,143 @@ export function Escrow({
     }
   }
   return (
-    <Pane
-      title="Escrow & balances"
-      end={<span className="badge">{assets.length} Assets</span>}
-      id="escrow"
-    >
+    <Pane title="Escrow balances" id="escrow">
+      {!session && <p className="empty">Connect a wallet to view balances and move assets.</p>}
+      {session && !settlement && (
+        <p className="empty">Configure the settlement contract to use escrow.</p>
+      )}
+      {session && !rows && !readError && (
+        <p className="empty" role="status">
+          Reading balances…
+        </p>
+      )}
       {readError && (
         <p role="alert" className="body feedback">
           {readError}
         </p>
       )}
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Asset</th>
-              <th>Wallet</th>
-              <th>Escrow</th>
-            </tr>
-          </thead>
-          <tbody>
-            {assets.map((asset, index) => (
-              <tr key={asset.address}>
-                <th>{asset.symbol}</th>
-                <td>{rows?.[index] ? units(rows[index].wallet, asset) : "—"}</td>
-                <td data-testid={`escrow-${asset.symbol}`}>
-                  {rows?.[index]?.escrow !== undefined ? units(rows[index].escrow!, asset) : "—"}
-                </td>
+      {rows && (
+        <div className="table-scroll" role="region" aria-label="Scrollable balances" tabIndex={0}>
+          <table aria-label="Wallet and escrow balances">
+            <thead>
+              <tr>
+                <th scope="col">Asset</th>
+                <th scope="col">Wallet</th>
+                {settlement && <th scope="col">Escrow</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <Tabs.Root value={operation} onValueChange={setOperation}>
-        <Tabs.List aria-label="Escrow operation" className="pool-tabs">
-          <Tabs.Trigger value="deposit">Deposit</Tabs.Trigger>
-          <Tabs.Trigger value="withdraw">Withdraw</Tabs.Trigger>
-        </Tabs.List>
-        <Tabs.Content value={operation}>
-          <form className="body escrow-form" onSubmit={transact}>
-            <div className="two">
-              <label>
-                Asset
-                <select value={assetIndex} onChange={(e) => setAssetIndex(Number(e.target.value))}>
-                  {assets.map((asset, index) => (
-                    <option key={asset.address} value={index}>
-                      {asset.symbol}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Amount
-                <input
-                  inputMode="decimal"
-                  value={value}
-                  placeholder="0.00"
-                  onChange={(e) => setValue(e.target.value)}
-                />
-              </label>
-            </div>
-            <button disabled={!session || !settlement || busy}>
-              {busy
-                ? "Awaiting confirmation…"
-                : operation === "deposit"
-                  ? "Deposit to escrow"
-                  : "Withdraw from escrow"}
-            </button>
-            {error && (
-              <p role="alert" className="feedback">
-                {error}
-              </p>
-            )}
-            {tx && (
-              <p role="status">
-                Confirmed <Tx hash={tx} local={local} />
-              </p>
-            )}
-          </form>
-        </Tabs.Content>
-      </Tabs.Root>
-      <div className="body nonce-check">
-        <label>
-          On-chain nonce
-          <input
-            inputMode="numeric"
-            value={nonce}
-            onChange={(e) => {
-              setNonce(e.target.value);
-              setNonceStatus("");
+            </thead>
+            <tbody>
+              {assets.map((asset, index) => (
+                <tr key={asset.address}>
+                  <th scope="row">{asset.symbol}</th>
+                  <td>{units(rows[index].wallet, asset)}</td>
+                  {rows[index].escrow !== undefined && (
+                    <td data-testid={`escrow-${asset.symbol}`}>
+                      {units(rows[index].escrow, asset)}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {session && settlement && (
+        <>
+          <Tabs.Root
+            value={operation}
+            onValueChange={(next) => {
+              setOperation(next);
+              setValue("");
+              setError("");
+              setTx(undefined);
             }}
-          />
-        </label>
-        <button disabled={!settlement || !session} onClick={() => void checkNonce()}>
-          Check nonce
-        </button>
-        {nonceStatus && <p role="status">{nonceStatus}</p>}
-      </div>
+          >
+            <Tabs.List aria-label="Escrow operation" className="pool-tabs">
+              <Tabs.Trigger value="deposit" disabled={busy}>
+                Deposit
+              </Tabs.Trigger>
+              <Tabs.Trigger value="withdraw" disabled={busy}>
+                Withdraw
+              </Tabs.Trigger>
+            </Tabs.List>
+            <Tabs.Content value={operation}>
+              <form className="body escrow-form" onSubmit={transact}>
+                <div className="two">
+                  <label htmlFor="escrow-asset">
+                    Asset
+                    <select
+                      id="escrow-asset"
+                      value={assetIndex}
+                      onChange={(e) => setAssetIndex(Number(e.target.value))}
+                    >
+                      {assets.map((asset, index) => (
+                        <option key={asset.address} value={index}>
+                          {asset.symbol}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label htmlFor="escrow-amount">
+                    Amount ({asset.symbol})
+                    <input
+                      id="escrow-amount"
+                      inputMode="decimal"
+                      value={value}
+                      aria-invalid={Boolean(amountError)}
+                      aria-describedby={amountError ? "escrow-amount-error" : undefined}
+                      onChange={(e) => setValue(e.target.value)}
+                    />
+                  </label>
+                </div>
+                {available !== undefined && (
+                  <p className="availability">
+                    Available {operation === "withdraw" ? "in escrow" : "in wallet"}:{" "}
+                    {units(available, asset)} {asset.symbol}
+                  </p>
+                )}
+                {amountError && (
+                  <p id="escrow-amount-error" className="feedback" role="alert">
+                    {amountError}
+                  </p>
+                )}
+                {busy && <p role="status">Waiting for transaction confirmation…</p>}
+                <button disabled={!value || Boolean(amountError) || busy}>
+                  {operation === "deposit" ? "Deposit to escrow" : "Withdraw from escrow"}
+                </button>
+                {error && (
+                  <p role="alert" className="feedback">
+                    {error}
+                  </p>
+                )}
+                {tx && (
+                  <p role="status">
+                    Confirmed <Tx hash={tx} local={local} />
+                  </p>
+                )}
+              </form>
+            </Tabs.Content>
+          </Tabs.Root>
+          <div className="body nonce-check">
+            <label htmlFor="chain-nonce">
+              On-chain nonce
+              <input
+                id="chain-nonce"
+                inputMode="numeric"
+                value={nonce}
+                onChange={(e) => {
+                  setNonce(e.target.value);
+                  setNonceStatus("");
+                }}
+              />
+            </label>
+            <button disabled={!settlement || !session} onClick={() => void checkNonce()}>
+              Check nonce
+            </button>
+            {nonceStatus && <p role="status">{nonceStatus}</p>}
+          </div>
+        </>
+      )}
     </Pane>
   );
 }
@@ -393,73 +451,74 @@ export function Verification({
   }
 
   return (
-    <Pane
-      title="PQC verification"
-      end={<span className="badge accent">ML-DSA-87</span>}
-      id="verification"
-    >
+    <Pane title="PQC verification" id="verification">
       <div className="body verification">
         {account ? (
           <Account address={account} local={local} />
         ) : (
-          <p>Connect a trader or select a pooled intent.</p>
+          !intents.length && (
+            <p>Connect a wallet to check its PQC key, or inspect an order when one is available.</p>
+          )
         )}
-        <dl className="readouts">
-          <div>
-            <dt>Registered</dt>
-            <dd>{key ? (key[0] ? "Yes" : "No") : "—"}</dd>
-          </div>
-          <div>
-            <dt>Algorithm ID</dt>
-            <dd>{key ? (key[1] === 1 ? "1 · ML-DSA-87" : key[1]) : "—"}</dd>
-          </div>
-          <div>
-            <dt>Possession proven</dt>
-            <dd>{key ? (key[3] ? "Yes" : "No") : "—"}</dd>
-          </div>
-          <div>
-            <dt>Public key length</dt>
-            <dd>{key ? `${size(key[2]).toLocaleString("en-US")} B` : "—"}</dd>
-          </div>
-          <div>
-            <dt>Fingerprint</dt>
-            <dd>
-              {key && size(key[2]) > 0 ? (
-                <code className="fingerprint" title={keccak256(key[2])}>
-                  {keccak256(key[2]).slice(0, 14)}…
-                </code>
-              ) : (
-                "—"
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>EVM window</dt>
-            <dd>
-              {local
-                ? "Anvil mock"
-                : window
-                  ? window.live
-                    ? "Open"
-                    : window.found
-                      ? "Closed"
-                      : "None"
-                  : "—"}
-            </dd>
-          </div>
-          {window?.live && (
-            <>
+        {account && !key && !keyError && <p role="status">Reading key status…</p>}
+        {(key || window) && (
+          <dl className="readouts">
+            {key && (
+              <>
+                <div>
+                  <dt>Registered</dt>
+                  <dd>{key[0] ? "Yes" : "No"}</dd>
+                </div>
+                {key[0] && (
+                  <>
+                    <div>
+                      <dt>Algorithm</dt>
+                      <dd>{key[1] === 1 ? "ML-DSA-87" : key[1]}</dd>
+                    </div>
+                    <div>
+                      <dt>Possession proven</dt>
+                      <dd>{key[3] ? "Yes" : "No"}</dd>
+                    </div>
+                  </>
+                )}
+                {size(key[2]) > 0 && (
+                  <>
+                    <div>
+                      <dt>Public key length</dt>
+                      <dd>{new Intl.NumberFormat("en").format(size(key[2]))} B</dd>
+                    </div>
+                    <div>
+                      <dt>Fingerprint</dt>
+                      <dd>
+                        <code className="fingerprint" title={keccak256(key[2])}>
+                          {keccak256(key[2]).slice(0, 14)}…
+                        </code>
+                      </dd>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+            {window && (
               <div>
-                <dt>Remaining blocks</dt>
-                <dd>{String(window.remainingBlocks)}</dd>
+                <dt>EVM window</dt>
+                <dd>{window.live ? "Open" : window.found ? "Closed" : "None"}</dd>
               </div>
-              <div>
-                <dt>Remaining transactions</dt>
-                <dd>{String(window.remainingTxs)}</dd>
-              </div>
-            </>
-          )}
-        </dl>
+            )}
+            {window?.live && (
+              <>
+                <div>
+                  <dt>Remaining blocks</dt>
+                  <dd>{String(window.remainingBlocks)}</dd>
+                </div>
+                <div>
+                  <dt>Remaining transactions</dt>
+                  <dd>{String(window.remainingTxs)}</dd>
+                </div>
+              </>
+            )}
+          </dl>
+        )}
         {keyError && (
           <p role="alert" className="feedback">
             {keyError}
@@ -470,20 +529,30 @@ export function Verification({
             {windowError}
           </p>
         )}
-        <label>
-          Pooled intent
-          <select value={selected} onChange={(e) => onSelect(e.target.value)} disabled={busy}>
-            <option value="">Select an intent</option>
-            {intents.map(({ id, intent: { order } }) => (
-              <option value={id} key={id}>
-                {order.trader.slice(0, 10)}… #{order.nonce}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button disabled={!current || busy} onClick={() => void verify()}>
-          {busy ? "Checking…" : "Verify signature"}
-        </button>
+        {intents.length > 0 && (
+          <label htmlFor="verify-order">
+            Order to verify
+            <select
+              id="verify-order"
+              value={selected}
+              onChange={(e) => onSelect(e.target.value)}
+              disabled={busy}
+            >
+              <option value="">Select an order</option>
+              {intents.map(({ id, intent: { order } }) => (
+                <option value={id} key={id}>
+                  {order.trader.slice(0, 10)}… #{order.nonce}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {current && (
+          <button disabled={busy} onClick={() => void verify()}>
+            Verify signature
+          </button>
+        )}
+        {busy && <p role="status">Checking signature…</p>}
         {result && (
           <p role="status" className="feedback">
             {result}

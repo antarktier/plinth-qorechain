@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { GitMerge, Radio } from "lucide-react";
+import { GitMerge } from "lucide-react";
 import type { Address, Hex } from "viem";
 import type { Asset, Batch, Fill, PoolIntent } from "./protocol";
 import { Account, Pane, rate, short, Tx, units } from "./ui";
@@ -13,6 +13,15 @@ export type ChainFill = Fill & {
 };
 export type ChainBatch = { txHash: Hex; solver: Address; count: number; fills: ChainFill[] };
 export type FeedEvent = { type: string; value: string; time: string };
+
+const eventNames: Record<string, string> = {
+  "intent.accepted": "Order accepted",
+  "intent.expired": "Order expired",
+  "batch.built": "Batch prepared",
+  "batch.submitted": "Batch submitted",
+  "batch.settled": "Batch settled",
+  "batch.failed": "Batch failed",
+};
 
 const fillId = (fill: Pick<ChainFill, "trader" | "nonce">) =>
   `${fill.trader.toLowerCase()}-${fill.nonce}`;
@@ -32,13 +41,14 @@ export function Market({
   chainBatches,
   assets,
   events,
-  live,
   now,
   local,
   solve,
   onInspect,
   solveState,
-  poolDepth,
+  hasSolver = true,
+  hasSettlement = true,
+  canSolve = true,
   canSubmit,
   submitBatch,
 }: {
@@ -47,13 +57,14 @@ export function Market({
   chainBatches: ChainBatch[];
   assets: Asset[];
   events: FeedEvent[];
-  live: boolean;
   now: number;
   local: boolean;
   solve(this: void): void;
   onInspect(this: void, id: string): void;
   solveState: { busy: boolean; message: string; error: boolean };
-  poolDepth?: number;
+  hasSolver?: boolean;
+  hasSettlement?: boolean;
+  canSolve?: boolean;
   canSubmit?: boolean;
   submitBatch?(this: void, batch: Batch): void;
 }) {
@@ -102,112 +113,142 @@ export function Market({
 
   return (
     <div className="market">
-      <Pane
-        title="Intent pool"
-        end={
-          <span className="badge">
-            {effective.length
-              ? effective.filter((i) => i.status === "open").length
-              : (poolDepth ?? 0)}{" "}
-            Open
-          </span>
-        }
-        id="pool"
-      >
-        <Tabs.Root value={status} onValueChange={setStatus}>
-          <Tabs.List className="pool-tabs" aria-label="Intent status">
-            {["all", "open", "matched", "settled", "expired"].map((item) => (
-              <Tabs.Trigger key={item} value={item}>
-                {item}
-              </Tabs.Trigger>
-            ))}
-          </Tabs.List>
-          <Tabs.Content value={status}>
-            <div className="filters">
-              <select
-                aria-label="Filter pair"
-                value={pair}
-                onChange={(e) => setPair(e.target.value)}
-              >
-                <option value="">All pairs</option>
-                {pairs.map((value) => (
-                  <option key={value}>{value}</option>
+      {hasSolver && (
+        <Pane title="Order book" id="pool">
+          {!intents.length ? (
+            <p className="empty">No orders yet. Submitted orders appear here.</p>
+          ) : (
+            <Tabs.Root value={status} onValueChange={setStatus}>
+              <Tabs.List className="pool-tabs" aria-label="Intent status">
+                {["all", "open", "matched", "settled", "expired"].map((item) => (
+                  <Tabs.Trigger key={item} value={item}>
+                    {item[0].toUpperCase() + item.slice(1)}
+                  </Tabs.Trigger>
                 ))}
-              </select>
-              <input
-                aria-label="Filter trader"
-                placeholder="Filter trader address"
-                value={trader}
-                onChange={(e) => setTrader(e.target.value)}
-              />
-            </div>
-            <div className="table-scroll order-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Pair / Trader</th>
-                    <th>Sell size</th>
-                    <th>Limit</th>
-                    <th>Fee cap</th>
-                    <th>Nonce</th>
-                    <th>Expires</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {displayed.map((entry) => {
-                    const { order, maxSolverFee } = entry.intent;
-                    const size = units(order.sellAmount, asset(order.sellToken));
-                    const seconds = Math.max(0, Number(order.deadline) - now);
-                    return (
-                      <tr key={entry.id}>
-                        <td>
-                          <button
-                            className="text-button pair"
-                            title="Inspect intent signature"
-                            onClick={() => onInspect(entry.id)}
-                          >
-                            {pairOf(entry)}
-                          </button>
-                          <br />
-                          <Account address={order.trader} local={local} />
-                        </td>
-                        <td>{size}</td>
-                        <td>{rate(units(order.minBuyAmount, asset(order.buyToken)), size)}</td>
-                        <td>{units(maxSolverFee, asset(order.buyToken))}</td>
-                        <td>{order.nonce}</td>
-                        <td
-                          title={new Date(
-                            Math.min(Number(order.deadline) * 1000, 8.64e15),
-                          ).toUTCString()}
-                        >
-                          {seconds ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : "0s"}
-                        </td>
-                        <td>
-                          <span className={`badge ${entry.status === "open" ? "accent" : ""}`}>
-                            {entry.status}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              {!displayed.length && <p className="empty">No intents match these filters.</p>}
-            </div>
-          </Tabs.Content>
-        </Tabs.Root>
-      </Pane>
+              </Tabs.List>
+              <Tabs.Content value={status}>
+                <div className="filters">
+                  <label htmlFor="market-pair">
+                    Pair{" "}
+                    <select id="market-pair" value={pair} onChange={(e) => setPair(e.target.value)}>
+                      <option value="">All pairs</option>
+                      {pairs.map((value) => (
+                        <option key={value}>{value}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label htmlFor="market-trader">
+                    Trader address{" "}
+                    <input
+                      id="market-trader"
+                      value={trader}
+                      onChange={(e) => setTrader(e.target.value)}
+                    />
+                  </label>
+                  {(pair || trader || status !== "all") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPair("");
+                        setTrader("");
+                        setStatus("all");
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </div>
+                {displayed.length ? (
+                  <div
+                    className="table-scroll order-scroll"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Scrollable orders"
+                  >
+                    <table aria-label="Orders">
+                      <thead>
+                        <tr>
+                          <th scope="col">Pair / trader</th>
+                          <th scope="col">Sell size</th>
+                          <th scope="col">Limit</th>
+                          <th scope="col">Fee cap</th>
+                          <th scope="col">Nonce</th>
+                          <th scope="col">Expires</th>
+                          <th scope="col">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {displayed.map((entry) => {
+                          const { order, maxSolverFee } = entry.intent;
+                          const size = units(order.sellAmount, asset(order.sellToken));
+                          const seconds = Math.max(0, Number(order.deadline) - now);
+                          return (
+                            <tr key={entry.id}>
+                              <th scope="row">
+                                <button
+                                  className="text-button pair"
+                                  aria-label={`Inspect ${pairOf(entry)} order ${order.nonce} from ${short(order.trader)}`}
+                                  onClick={() => onInspect(entry.id)}
+                                >
+                                  {pairOf(entry)}
+                                </button>
+                                <br />
+                                <Account address={order.trader} local={local} />
+                              </th>
+                              <td>{size}</td>
+                              <td>
+                                {rate(units(order.minBuyAmount, asset(order.buyToken)), size)}
+                              </td>
+                              <td>{units(maxSolverFee, asset(order.buyToken))}</td>
+                              <td>{order.nonce}</td>
+                              <td
+                                title={new Date(
+                                  Math.min(Number(order.deadline) * 1000, 8.64e15),
+                                ).toUTCString()}
+                              >
+                                {seconds ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : "0s"}
+                              </td>
+                              <td>
+                                <span
+                                  className={`badge ${entry.status === "open" ? "accent" : ""}`}
+                                >
+                                  {entry.status[0].toUpperCase() + entry.status.slice(1)}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="empty" role="status">
+                    No orders match these filters.
+                  </p>
+                )}
+              </Tabs.Content>
+            </Tabs.Root>
+          )}
+        </Pane>
+      )}
       <Pane
         title="Batch settlement"
         end={
-          <button className="primary compact" disabled={solveState.busy} onClick={solve}>
-            <GitMerge size={15} />
-            {solveState.busy ? "Settling…" : "Trigger Solve & Settle"}
-          </button>
+          hasSolver &&
+          hasSettlement && (
+            <button className="primary" disabled={solveState.busy || !canSolve} onClick={solve}>
+              <GitMerge size={15} />
+              Solve and settle batch
+            </button>
+          )
         }
         id="settlement"
       >
+        {solveState.busy && (
+          <p role="status" className="body">
+            Solving and confirming batch…
+          </p>
+        )}
         {solveState.message && (
           <p className="feedback body" role={solveState.error ? "alert" : "status"}>
             {solveState.message}
@@ -215,17 +256,22 @@ export function Market({
         )}
         {selected && (
           <div className="batch-tools">
-            <select
-              aria-label="Select batch"
-              value={selected.id}
-              onChange={(e) => setBatchId(e.target.value)}
-            >
-              {records.map(({ id, batch, chain }) => (
-                <option key={id} value={id}>
-                  {short(id)} · {chain ? "settled" : batch?.status}
-                </option>
-              ))}
-            </select>
+            {records.length > 1 && (
+              <label htmlFor="batch-record">
+                Batch{" "}
+                <select
+                  id="batch-record"
+                  value={selected.id}
+                  onChange={(e) => setBatchId(e.target.value)}
+                >
+                  {records.map(({ id, batch, chain }) => (
+                    <option key={id} value={id}>
+                      {short(id)} · {chain ? "settled" : batch?.status}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <span>
               {selected.chain
                 ? `${selected.chain.count} on-chain fills`
@@ -238,7 +284,7 @@ export function Market({
                 disabled={solveState.busy}
                 onClick={() => submitBatch?.(selected.batch!)}
               >
-                Submit with wallet
+                Settle batch with wallet
               </button>
             )}
           </div>
@@ -258,31 +304,32 @@ export function Market({
             netTransfers={selected?.batch?.payload.netTransfers}
           />
         ) : (
-          <p className="empty">
-            Trigger a solve to see the settlement path and token conservation.
-          </p>
+          !selected && (
+            <p className="empty">
+              {!hasSettlement
+                ? "Configure the settlement contract to inspect batches."
+                : !hasSolver
+                  ? "Configure a solver to settle orders here."
+                  : canSolve
+                    ? "No batches yet. Solve matching orders to see their fills."
+                    : "A connected solver and any required wallet are needed to settle orders."}
+            </p>
+          )
         )}
       </Pane>
-      <Pane
-        title="Live activity"
-        end={
-          <span className="badge">
-            <Radio size={12} />
-            {live ? "Streaming" : "Reconnecting"}
-          </span>
-        }
-      >
-        <ol className="feed">
-          {events.map((event, index) => (
-            <li key={index}>
-              <time>{event.time}</time>
-              <strong>{event.type}</strong>
-              <code>{short(event.value)}</code>
-            </li>
-          ))}
-        </ol>
-        {!events.length && <p className="empty">New solver events appear here.</p>}
-      </Pane>
+      {events.length > 0 && (
+        <Pane title="Live activity">
+          <ol className="feed" role="list" aria-label="Solver events" tabIndex={0}>
+            {events.map((event, index) => (
+              <li key={index}>
+                <time>{event.time}</time>
+                <strong>{eventNames[event.type] ?? event.type}</strong>
+                <code>{short(event.value)}</code>
+              </li>
+            ))}
+          </ol>
+        </Pane>
+      )}
     </div>
   );
 }
@@ -347,7 +394,12 @@ export function Ring({
             <i className="legend-debit" /> Debit <i className="legend-credit" /> Trader credit
           </span>
         </figcaption>
-        <div className="graph-scroll">
+        <div
+          className="graph-scroll"
+          tabIndex={0}
+          role="region"
+          aria-label="Scrollable ring diagram"
+        >
           <svg
             className="ring"
             role="img"
@@ -399,22 +451,27 @@ export function Ring({
           </svg>
         </div>
       </figure>
-      <div className="table-scroll">
+      <div
+        className="table-scroll"
+        tabIndex={0}
+        role="region"
+        aria-label="Scrollable conservation totals"
+      >
         <table>
           <caption>Per-token conservation</caption>
           <thead>
             <tr>
-              <th>Asset</th>
-              <th>Debits</th>
-              <th>Trader credits</th>
-              <th>Solver fees</th>
-              <th>Check</th>
+              <th scope="col">Asset</th>
+              <th scope="col">Debits</th>
+              <th scope="col">Trader credits</th>
+              <th scope="col">Solver fees</th>
+              <th scope="col">Check</th>
             </tr>
           </thead>
           <tbody>
             {[...totals].map(([token, row]) => (
               <tr key={token}>
-                <th>{name(token)}</th>
+                <th scope="row">{name(token)}</th>
                 <td>{units(row.debits, asset(token))}</td>
                 <td>{units(row.credits, asset(token))}</td>
                 <td>{units(row.fees, asset(token))}</td>
@@ -426,14 +483,19 @@ export function Ring({
       </div>
       <details>
         <summary>Trade fills and solver fees</summary>
-        <div className="table-scroll">
-          <table>
+        <div
+          className="table-scroll"
+          tabIndex={0}
+          role="region"
+          aria-label="Scrollable trade fills and solver fees"
+        >
+          <table aria-label="Trade fills and solver fees">
             <thead>
               <tr>
-                <th>Trader / Nonce</th>
-                <th>Sold</th>
-                <th>Credited</th>
-                <th>Fee</th>
+                <th scope="col">Trader / nonce</th>
+                <th scope="col">Sold</th>
+                <th scope="col">Credited</th>
+                <th scope="col">Fee</th>
               </tr>
             </thead>
             <tbody>
@@ -461,20 +523,25 @@ export function Ring({
           </table>
         </div>
       </details>
-      {transfers && (
+      {Boolean(transfers?.length) && (
         <details>
           <summary>Net escrow transfers</summary>
-          <div className="table-scroll">
-            <table>
+          <div
+            className="table-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label="Scrollable net escrow transfers"
+          >
+            <table aria-label="Net escrow transfers">
               <thead>
                 <tr>
-                  <th>Account</th>
-                  <th>Asset</th>
-                  <th>Net change</th>
+                  <th scope="col">Account</th>
+                  <th scope="col">Asset</th>
+                  <th scope="col">Net change</th>
                 </tr>
               </thead>
               <tbody>
-                {transfers.map((move) => (
+                {transfers?.map((move) => (
                   <tr key={move.account + move.token}>
                     <td>
                       <Account address={move.account} local={local} />

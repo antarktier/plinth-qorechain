@@ -89,12 +89,12 @@ describe("intent ticket", () => {
         refresh={() => {}}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Suggest unused nonce" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fill unused nonce" }));
     await waitFor(() =>
       expect((screen.getByRole("textbox", { name: "Nonce" }) as HTMLInputElement).value).toBe("2"),
     );
-    fireEvent.change(screen.getByLabelText("Sell amount"), { target: { value: "5" } });
-    fireEvent.change(screen.getByLabelText("Minimum buy"), { target: { value: "4" } });
+    fireEvent.change(screen.getByLabelText(/^Sell amount/), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText(/^Minimum buy/), { target: { value: "4" } });
     expect(await screen.findByText("4 PLB")).toBeTruthy();
     expect(screen.getByText("0 PLB")).toBeTruthy();
     const [url, init] = fetchMock.mock.calls[0];
@@ -180,7 +180,6 @@ it("filters the pool and renders confirmed ring conservation", () => {
       chainBatches={[chainBatch]}
       assets={network.assets}
       events={[]}
-      live
       now={0}
       local
       solve={() => {}}
@@ -188,11 +187,15 @@ it("filters the pool and renders confirmed ring conservation", () => {
       solveState={{ busy: false, message: "", error: false }}
     />,
   );
-  expect(screen.getByRole("button", { name: "QOR / PLB" })).toBeTruthy();
-  fireEvent.change(screen.getByRole("textbox", { name: "Filter trader" }), {
+  expect(screen.getByRole("button", { name: /Inspect QOR \/ PLB order/ })).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox", { name: "Trader address" }), {
     target: { value: "missing" },
   });
-  expect(screen.getByText("No intents match these filters.")).toBeTruthy();
+  expect(screen.getByText("No orders match these filters.")).toBeTruthy();
+  expect(screen.queryByRole("table", { name: "Orders" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByRole("table", { name: "Orders" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Live activity" })).toBeNull();
   expect(screen.getByRole("img", { name: "Directed settlement ring" })).toBeTruthy();
   expect(screen.getAllByRole("cell", { name: "Balanced" })).toHaveLength(2);
 });
@@ -218,11 +221,53 @@ it("reads escrow amounts, nonces, and PQC key metadata and verifies a pooled int
       <Verification {...props} intents={[pooled]} selected={pooled.id} onSelect={() => {}} />
     </>,
   );
-  const escrow = within(screen.getByRole("region", { name: "Escrow & balances" }));
+  const escrow = within(screen.getByRole("region", { name: "Escrow balances" }));
   await waitFor(() => expect(escrow.getByTestId("escrow-QOR").textContent).toBe("7"));
   fireEvent.click(escrow.getByRole("button", { name: "Check nonce" }));
   expect(await escrow.findByText("Nonce #0 used")).toBeTruthy();
   expect(await screen.findByText("2,592 B")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Verify signature" }));
   expect(await screen.findByText("ML-DSA-87 valid · Anvil mock accepted")).toBeTruthy();
+});
+
+it("shows setup prompts without empty grids, signing controls, or verification placeholders", () => {
+  const props = {
+    network: { ...network, settlement: undefined, solver: "" },
+    client: {} as PublicClient,
+    local: false,
+    revision: 0,
+  };
+  const nonceUsed = async () => false;
+  const refresh = () => {};
+  render(
+    <>
+      <Ticket
+        assets={network.assets}
+        solver=""
+        intents={[]}
+        nonceUsed={nonceUsed}
+        refresh={refresh}
+      />
+      <Escrow {...props} nonceUsed={nonceUsed} refresh={refresh} />
+      <Verification {...props} intents={[]} selected="" onSelect={() => {}} />
+      <Market
+        intents={[]}
+        batches={[]}
+        chainBatches={[]}
+        assets={network.assets}
+        events={[]}
+        hasSolver={false}
+        hasSettlement={false}
+        now={0}
+        local={false}
+        solve={() => {}}
+        onInspect={() => {}}
+        solveState={{ busy: false, message: "", error: false }}
+      />
+    </>,
+  );
+  expect(screen.getByText("Configure the settlement contract to place orders.")).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
 });

@@ -1,8 +1,16 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { ArrowDownUp, ArrowRight, Crosshair } from "lucide-react";
-import { maxUint256, parseUnits, type Address } from "viem";
-import { api, hydrate, type Asset, type Draft, type Fill, type PoolIntent } from "./protocol";
-import { errorText, Pane, rate, short, timeNow, units } from "./ui";
+import { ArrowDownUp, ArrowRight } from "lucide-react";
+import { maxUint256, parseUnits, type PublicClient, type Address } from "viem";
+import {
+  api,
+  hydrate,
+  settlementAbi,
+  type Asset,
+  type Draft,
+  type Fill,
+  type PoolIntent,
+} from "./protocol";
+import { errorText, Pane, rate, timeNow, units } from "./ui";
 import type { Session } from "./wallet";
 
 const uint64Max = (1n << 64n) - 1n;
@@ -13,6 +21,31 @@ export function amount(value: string, decimals: number) {
   if (parsed > maxUint256) throw new Error("Amount is out of range.");
   return parsed;
 }
+class TicketError extends Error {
+  constructor(
+    message: string,
+    readonly field: string,
+  ) {
+    super(message);
+  }
+}
+
+function ticketAmount(
+  value: string,
+  asset: Asset,
+  field: string,
+  label: string,
+  allowZero = false,
+) {
+  try {
+    const quantity = amount(value, asset.decimals);
+    if (!quantity && !allowZero) throw new Error("Use an amount greater than zero.");
+    return quantity;
+  } catch (failure) {
+    throw new TicketError(`${label}: ${errorText(failure)}`, field);
+  }
+}
+
 export function validateTicket(
   sell: Asset,
   buy: Asset,
@@ -22,16 +55,15 @@ export function validateTicket(
   nonce: string,
   deadline: string,
 ) {
-  if (sell.address === buy.address) throw new Error("Choose two different assets.");
-  const sellAmount = amount(sellText, sell.decimals);
-  const minBuyAmount = amount(buyText, buy.decimals);
-  const maxSolverFee = amount(feeText, buy.decimals);
-  if (!sellAmount || !minBuyAmount)
-    throw new Error("Sell and minimum buy amounts must be positive.");
+  if (sell.address === buy.address)
+    throw new TicketError("Choose two different assets.", "buy-asset");
+  const sellAmount = ticketAmount(sellText, sell, "sell-amount", "Sell amount");
+  const minBuyAmount = ticketAmount(buyText, buy, "buy-amount", "Minimum buy");
+  const maxSolverFee = ticketAmount(feeText, buy, "solver-fee", "Max solver fee", true);
   if (!/^\d+$/.test(nonce) || BigInt(nonce) > uint64Max)
-    throw new Error("Enter a valid uint64 nonce.");
+    throw new TicketError("Enter a whole nonce from 0 to 18446744073709551615.", "nonce");
   if (!/^\d+$/.test(deadline) || BigInt(deadline) > uint64Max || BigInt(deadline) <= timeNow())
-    throw new Error("Deadline must be a future Unix timestamp.");
+    throw new TicketError("Enter a future Unix timestamp in seconds.", "custom-deadline");
   return {
     sellAmount: String(sellAmount),
     minBuyAmount: String(minBuyAmount),
@@ -43,6 +75,9 @@ type Props = {
   assets: Asset[];
   settlement?: Address;
   solver: string;
+  solverReady?: boolean;
+  client?: PublicClient;
+  revision?: number;
   session?: Session;
   intents: PoolIntent[];
   nonceUsed(this: void, nonce: bigint): Promise<boolean>;
@@ -56,6 +91,9 @@ export function Ticket({
   intents,
   nonceUsed,
   refresh,
+  solverReady = true,
+  client,
+  revision,
 }: Props) {
   const [sellIndex, setSell] = useState(0);
   const [buyIndex, setBuy] = useState(1);
@@ -67,9 +105,10 @@ export function Ticket({
   const nonceId = useId();
   const [nonce, setNonce] = useState("0");
   const [quote, setQuote] = useState<{ key: string; fill?: Fill | null; error?: string }>();
-  const [message, setMessage] = useState("");
+  const [acceptedNonce, setAcceptedNonce] = useState<string>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"nonce" | "order">();
+  const [balance, setBalance] = useState<{ asset: Address; amount: bigint }>();
   const sell = assets[sellIndex] ?? assets[0];
   const buy = assets[buyIndex] ?? assets[0];
 
@@ -118,7 +157,7 @@ export function Ticket({
       BigInt(order.nonce) === BigInt(nonce),
   );
   useEffect(() => {
-    if (inPool) return;
+    if (inPool || !solverReady) return;
     let order: Draft;
     try {
       order = draft();
@@ -140,11 +179,34 @@ export function Ticket({
       active = false;
       clearTimeout(timer);
     };
-  }, [key, solver, intents, inPool]);
+  }, [key, solver, intents, inPool, solverReady]);
+
+  useEffect(() => {
+    if (!client || !settlement || !session) return;
+    let active = true;
+    void client
+      .readContract({
+        address: settlement,
+        abi: settlementAbi,
+        functionName: "escrowBalance",
+        args: [session.address, sell.address],
+      })
+      .then(
+        (amount) => {
+          if (active) setBalance({ asset: sell.address, amount });
+        },
+        () => {
+          if (active) setBalance(undefined);
+        },
+      );
+    return () => {
+      active = false;
+    };
+  }, [client, settlement, session, sell.address, revision]);
 
   async function suggest() {
     if (!session) return;
-    setBusy(true);
+    setBusy("nonce");
     setError("");
     try {
       const taken = new Set(
@@ -164,41 +226,107 @@ export function Ticket({
     } catch (failure) {
       setError(errorText(failure));
     } finally {
-      setBusy(false);
+      setBusy(undefined);
     }
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
+    if (busy || !solverReady) return;
+    setBusy("order");
     setError("");
-    setMessage("");
+    setAcceptedNonce(undefined);
     try {
-      if (inPool) throw new Error("Nonce already in the pool. Suggest an unused nonce.");
+      if (inPool) throw new Error("Nonce already in the order book. Fill an unused nonce.");
       const order = draft();
       const value = hydrate(order);
       if (await nonceUsed(value.order.nonce))
-        throw new Error("Nonce already used on-chain. Suggest an unused nonce.");
+        throw new Error("Nonce already used on-chain. Fill an unused nonce.");
       const signature = await session!.sign(value);
       await api(solver, "/intents", { intent: order, signature });
-      setMessage(`Intent #${nonce} accepted`);
+      setAcceptedNonce(nonce);
       refresh();
     } catch (failure) {
       setError(errorText(failure));
     } finally {
-      setBusy(false);
+      setBusy(undefined);
     }
   }
 
-  const shownQuote = !inPool && quote?.key === key ? quote : undefined;
+  const title = "Trade ticket";
+  if (!settlement || !solver || !session)
+    return (
+      <Pane title={title} id="ticket">
+        <p className="empty">
+          {!settlement
+            ? "Configure the settlement contract to place orders."
+            : !solver
+              ? "Configure a solver to place orders."
+              : "Connect a wallet to place an order."}
+        </p>
+      </Pane>
+    );
+  let validation = "";
+  let invalidField = "";
+  try {
+    draft();
+  } catch (failure) {
+    validation = errorText(failure);
+    if (failure instanceof TicketError) invalidField = failure.field;
+  }
+  if (inPool) {
+    validation = "Nonce already in the order book. Fill an unused nonce.";
+    invalidField = "nonce";
+  }
+  const showValidation = Boolean(
+    validation && acceptedNonce !== nonce && (sellText || buyText || invalidField === "buy-asset"),
+  );
+  function fieldError(field: string, hint?: string) {
+    const invalid = showValidation && invalidField === field;
+    return {
+      "aria-invalid": invalid || undefined,
+      "aria-describedby":
+        [hint, invalid ? "ticket-validation" : undefined].filter(Boolean).join(" ") || undefined,
+    };
+  }
+  const available = balance?.asset === sell.address ? balance.amount : undefined;
+  const limit = rate(buyText, sellText);
+  function reset() {
+    setSell(0);
+    setBuy(1);
+    setSellText("");
+    setBuyText("");
+    setFee("0");
+    setDuration("900");
+    setCustom("");
+    setNonce("0");
+    setError("");
+    setAcceptedNonce(undefined);
+    setQuote(undefined);
+  }
+
+  const shownQuote = solverReady && !validation && quote?.key === key ? quote : undefined;
   const fill = shownQuote?.fill;
   return (
-    <Pane title="Intent ticket" end={<span className="badge accent">V2</span>}>
+    <Pane
+      title={title}
+      id="ticket"
+      end={
+        <button type="button" className="quiet" disabled={Boolean(busy)} onClick={reset}>
+          Reset ticket
+        </button>
+      }
+    >
       <form className="ticket body" onSubmit={submit}>
-        <div className="field-pair">
-          <label>
+        <fieldset className="field-pair">
+          <legend className="sr-only">Trading pair</legend>
+          <label htmlFor="sell-asset">
             Sell asset
-            <select value={sellIndex} onChange={(e) => setSell(Number(e.target.value))}>
+            <select
+              id="sell-asset"
+              value={sellIndex}
+              onChange={(e) => setSell(Number(e.target.value))}
+            >
               {assets.map((a, i) => (
                 <option value={i} key={a.address}>
                   {a.symbol}
@@ -219,9 +347,14 @@ export function Ticket({
           >
             <ArrowDownUp size={14} />
           </button>
-          <label>
+          <label htmlFor="buy-asset">
             Buy asset
-            <select value={buyIndex} onChange={(e) => setBuy(Number(e.target.value))}>
+            <select
+              id="buy-asset"
+              {...fieldError("buy-asset")}
+              value={buyIndex}
+              onChange={(e) => setBuy(Number(e.target.value))}
+            >
               {assets.map((a, i) => (
                 <option value={i} key={a.address}>
                   {a.symbol}
@@ -229,44 +362,47 @@ export function Ticket({
               ))}
             </select>
           </label>
-        </div>
+        </fieldset>
         <div className="two">
-          <label>
-            Sell amount
+          <div className="field">
+            <label htmlFor="sell-amount">Sell amount ({sell.symbol})</label>
             <input
+              id="sell-amount"
               inputMode="decimal"
-              placeholder="0.00"
+              {...fieldError("sell-amount", available === undefined ? undefined : "sell-escrow")}
               value={sellText}
               onChange={(e) => setSellText(e.target.value)}
             />
-          </label>
-          <label>
-            Minimum buy
+            {available !== undefined && (
+              <small id="sell-escrow">
+                In escrow: {units(available, sell)} {sell.symbol}
+              </small>
+            )}
+          </div>
+          <label htmlFor="buy-amount">
+            Minimum buy ({buy.symbol})
             <input
+              id="buy-amount"
+              {...fieldError("buy-amount")}
               inputMode="decimal"
-              placeholder="0.00"
               value={buyText}
               onChange={(e) => setBuyText(e.target.value)}
             />
           </label>
         </div>
-        <dl className="readouts">
-          <div>
-            <dt>Limit price</dt>
-            <dd>
-              {rate(buyText, sellText)} {buy.symbol}/{sell.symbol}
-            </dd>
-          </div>
-          <div>
-            <dt>Inverse rate</dt>
-            <dd>
-              {rate(sellText, buyText)} {sell.symbol}/{buy.symbol}
-            </dd>
-          </div>
-        </dl>
-        <label>
+        {limit !== "—" && (
+          <dl className="readouts">
+            <div>
+              <dt>Limit price</dt>
+              <dd>
+                {limit} {buy.symbol}/{sell.symbol}
+              </dd>
+            </div>
+          </dl>
+        )}
+        <label htmlFor="deadline">
           Deadline
-          <select value={duration} onChange={(e) => setDuration(e.target.value)}>
+          <select id="deadline" value={duration} onChange={(e) => setDuration(e.target.value)}>
             <option value="300">5 minutes</option>
             <option value="900">15 minutes</option>
             <option value="3600">1 hour</option>
@@ -275,9 +411,15 @@ export function Ticket({
           </select>
         </label>
         {duration === "custom" && (
-          <label>
+          <label htmlFor="custom-deadline">
             Unix timestamp
-            <input inputMode="numeric" value={custom} onChange={(e) => setCustom(e.target.value)} />
+            <input
+              id="custom-deadline"
+              {...fieldError("custom-deadline")}
+              inputMode="numeric"
+              value={custom}
+              onChange={(e) => setCustom(e.target.value)}
+            />
           </label>
         )}
         <div className="two">
@@ -286,73 +428,81 @@ export function Ticket({
             <div className="input-action">
               <input
                 id={nonceId}
+                {...fieldError("nonce")}
                 inputMode="numeric"
                 value={nonce}
                 onChange={(e) => setNonce(e.target.value)}
               />
-              <button
-                type="button"
-                disabled={busy || !session || !settlement}
-                title="Suggest unused nonce"
-                aria-label="Suggest unused nonce"
-                onClick={() => void suggest()}
-              >
-                <Crosshair size={14} />
+              <button type="button" disabled={Boolean(busy)} onClick={() => void suggest()}>
+                Fill unused nonce
               </button>
             </div>
           </div>
-          <label>
+          <label htmlFor="solver-fee">
             Max solver fee ({buy.symbol})
-            <input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} />
+            <input
+              id="solver-fee"
+              {...fieldError("solver-fee")}
+              inputMode="decimal"
+              value={fee}
+              onChange={(e) => setFee(e.target.value)}
+            />
           </label>
         </div>
-        <dl className="readouts domain">
-          <div>
-            <dt>Settlement</dt>
-            <dd title={settlement}>{settlement ? short(settlement) : "Unconfigured"}</dd>
+        {shownQuote && (
+          <div className="quote" aria-live="polite">
+            <h3>Solver quote</h3>
+            <p>
+              {shownQuote.error ??
+                (fill ? "Estimated match" : "No compatible fill in the order book")}
+            </p>
+            {fill && (
+              <dl className="readouts">
+                <div>
+                  <dt>Matched sell</dt>
+                  <dd>
+                    {units(fill.sellAmount, sell)} {sell.symbol}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Expected output</dt>
+                  <dd>
+                    {units(fill.buyAmount, buy)} {buy.symbol}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Suggested fee</dt>
+                  <dd>
+                    {units(fill.solverFee, buy)} {buy.symbol}
+                  </dd>
+                </div>
+              </dl>
+            )}
           </div>
-          <div>
-            <dt>Chain ID</dt>
-            <dd>9800</dd>
-          </div>
-        </dl>
-        <div className="quote" aria-live="polite">
-          <h3>Solver quote</h3>
-          <p>
-            {shownQuote?.error ??
-              (inPool
-                ? "Nonce already in the pool"
-                : fill
-                  ? "Estimated match"
-                  : fill === null
-                    ? "No compatible fill in the pool"
-                    : "Enter amounts to preview a live fill.")}
+        )}
+        {!solverReady && (
+          <p className="feedback" role="status">
+            Waiting for the solver before signing.
           </p>
-          {fill && (
-            <dl className="readouts">
-              <div>
-                <dt>Matched sell</dt>
-                <dd>
-                  {units(fill.sellAmount, sell)} {sell.symbol}
-                </dd>
-              </div>
-              <div>
-                <dt>Expected output</dt>
-                <dd>
-                  {units(fill.buyAmount, buy)} {buy.symbol}
-                </dd>
-              </div>
-              <div>
-                <dt>Suggested fee</dt>
-                <dd>
-                  {units(fill.solverFee, buy)} {buy.symbol}
-                </dd>
-              </div>
-            </dl>
-          )}
-        </div>
-        <button className="primary" disabled={busy || inPool || !session || !settlement}>
-          {busy ? "Working…" : "Sign & submit intent"}
+        )}
+        {showValidation && (
+          <p id="ticket-validation" className="feedback" role="alert">
+            {validation}
+          </p>
+        )}
+        {busy && (
+          <p role="status" className="feedback">
+            {busy === "nonce"
+              ? "Checking for an unused nonce…"
+              : "Waiting for signature and submission…"}
+          </p>
+        )}
+        <button
+          className="primary"
+          disabled={Boolean(busy || validation || !solverReady || acceptedNonce === nonce)}
+          aria-describedby={showValidation ? "ticket-validation" : undefined}
+        >
+          Sign and submit order
           <ArrowRight size={15} />
         </button>
         {error && (
@@ -360,9 +510,9 @@ export function Ticket({
             {error}
           </p>
         )}
-        {message && (
+        {acceptedNonce !== undefined && (
           <p role="status" className="feedback">
-            {message}
+            Order #{acceptedNonce} accepted
           </p>
         )}
       </form>
