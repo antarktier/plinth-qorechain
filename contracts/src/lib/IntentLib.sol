@@ -4,6 +4,10 @@ pragma solidity ^0.8.24;
 import {IQorePQC, PQC_VERIFY, PQC_KEY_STATUS, ML_DSA_87} from "../interfaces/IQorePQC.sol";
 
 library IntentLib {
+    error PqcPrecompileUnavailable(address precompile);
+    error PqcKeyNotProven();
+    error UnsupportedPqcAlgorithm();
+
     string internal constant TYPE_TAG = "PLINTH_INTENT_V1";
     string internal constant MESSAGE_PREFIX = "qorechain-msg-v1|qorechain-diana|";
 
@@ -29,10 +33,17 @@ library IntentLib {
 
     /// @dev Settlement must separately enforce the signed execution constraints.
     function verifyIntentSignature(Intent memory intent, bytes calldata signature) internal view returns (bool) {
+        (bool ok, bytes memory result) =
+            PQC_KEY_STATUS.staticcall(abi.encodeCall(IQorePQC.pqcKeyStatus, (intent.trader)));
+        if (!ok || result.length < 160) revert PqcPrecompileUnavailable(PQC_KEY_STATUS);
         (bool registered, uint8 algorithmId, bytes memory pubkey, bool possessionProven) =
-            IQorePQC(PQC_KEY_STATUS).pqcKeyStatus(intent.trader);
-        require(registered && possessionProven, "PQC key not proven");
-        require(algorithmId == ML_DSA_87, "Unsupported PQC algorithm");
-        return IQorePQC(PQC_VERIFY).pqcVerify(pubkey, signature, intentMessageBytes(intent));
+            abi.decode(result, (bool, uint8, bytes, bool));
+        if (!registered || !possessionProven) revert PqcKeyNotProven();
+        if (algorithmId != ML_DSA_87) revert UnsupportedPqcAlgorithm();
+
+        (ok, result) =
+            PQC_VERIFY.staticcall(abi.encodeCall(IQorePQC.pqcVerify, (pubkey, signature, intentMessageBytes(intent))));
+        if (!ok || result.length != 32) revert PqcPrecompileUnavailable(PQC_VERIFY);
+        return abi.decode(result, (bool));
     }
 }

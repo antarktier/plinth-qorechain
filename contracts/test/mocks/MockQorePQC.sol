@@ -4,6 +4,8 @@ pragma solidity ^0.8.24;
 import {IQorePQC, PQC_VERIFY, PQC_KEY_STATUS} from "../../src/interfaces/IQorePQC.sol";
 
 interface Vm {
+    function chainId(uint256 newChainId) external;
+    function warp(uint256 newTimestamp) external;
     function etch(address target, bytes calldata code) external;
     function readFile(string calldata path) external view returns (string memory);
     function parseJsonAddress(string calldata json, string calldata key) external pure returns (address);

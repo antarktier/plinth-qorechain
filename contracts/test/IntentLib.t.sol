@@ -42,17 +42,17 @@ contract IntentLibTest is QorePQCMockTest {
     }
 
     function test_RequiresRegistrationAndProofOfPossession() public {
-        vm.expectRevert(bytes("PQC key not proven"));
+        vm.expectRevert(abi.encodeWithSelector(IntentLib.PqcKeyNotProven.selector));
         this.verify(intent, hex"");
 
         keys.setKeyStatus(intent.trader, MockQorePQC.KeyStatus(true, 1, PUBKEY, false));
-        vm.expectRevert(bytes("PQC key not proven"));
+        vm.expectRevert(abi.encodeWithSelector(IntentLib.PqcKeyNotProven.selector));
         this.verify(intent, hex"");
     }
 
     function test_RejectsOtherAlgorithms() public {
         keys.setKeyStatus(intent.trader, MockQorePQC.KeyStatus(true, 2, PUBKEY, true));
-        vm.expectRevert(bytes("Unsupported PQC algorithm"));
+        vm.expectRevert(abi.encodeWithSelector(IntentLib.UnsupportedPqcAlgorithm.selector));
         this.verify(intent, hex"");
     }
 
