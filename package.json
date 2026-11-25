@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "pnpm diana:typecheck && pnpm -r test",
+    "test": "pnpm diana:typecheck && tsx --test scripts/diana-argv.test.ts && pnpm -r test",
     "diana:typecheck": "tsc -p scripts",
     "diana:accounts": "tsx scripts/diana.ts generate-accounts",
     "diana:status": "tsx scripts/diana.ts check-balances",

@@ -396,7 +396,7 @@ async function demo(accounts: DianaAccount[], deployment: Deployment) {
 }
 
 async function main() {
-  const [command, ...flags] = process.argv.slice(2);
+  const [command, ...flags] = process.argv.slice(2).filter((arg) => arg !== "--");
   const allowed = command === "generate-accounts" ? ["--force", "--public-only"] : command === "open-windows" ? ["--deploy"] : [];
   assert(flags.every((flag) => allowed.includes(flag)), "Unknown command option");
   const commands = ["generate-accounts", "check-balances", "register-pqc", "open-windows", "deploy", "live-ring-demo"];
