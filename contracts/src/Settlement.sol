@@ -3,6 +3,12 @@ pragma solidity ^0.8.24;
 
 import {IntentLib} from "./lib/IntentLib.sol";
 
+interface IERC20Escrow {
+    function balanceOf(address account) external view returns (uint256);
+    function transfer(address to, uint256 amount) external returns (bool);
+    function transferFrom(address from, address to, uint256 amount) external returns (bool);
+}
+
 contract Settlement {
     uint256 private constant DIANA_CHAIN_ID = 9800;
 
@@ -20,6 +26,11 @@ contract Settlement {
     error NonceUsed();
     error InvalidSignature();
     error InsufficientEscrow();
+    error TransferFailed();
+    error InexactTransfer();
+
+    event Deposited(address indexed account, address indexed token, uint256 amount);
+    event Withdrawn(address indexed account, address indexed token, uint256 amount);
 
     event IntentFilled(
         address indexed trader,
@@ -40,6 +51,45 @@ contract Settlement {
 
     function nonceUsed(address trader, uint64 nonce) public view returns (bool) {
         return usedNonces[trader][nonce >> 8] & (uint256(1) << uint8(nonce)) != 0;
+    }
+
+    function depositNative() external payable nonReentrant {
+        if (msg.value == 0) revert InvalidQuantity();
+        escrowBalance[msg.sender][address(0)] += msg.value;
+        emit Deposited(msg.sender, address(0), msg.value);
+    }
+
+    function depositToken(address token, uint256 amount) external nonReentrant {
+        if (amount == 0) revert InvalidQuantity();
+        uint256 beforeBalance = _tokenBalance(token, address(this));
+        _transferToken(token, abi.encodeCall(IERC20Escrow.transferFrom, (msg.sender, address(this), amount)));
+        uint256 afterBalance = _tokenBalance(token, address(this));
+        if (afterBalance < beforeBalance || afterBalance - beforeBalance != amount) revert InexactTransfer();
+
+        escrowBalance[msg.sender][token] += amount;
+        emit Deposited(msg.sender, token, amount);
+    }
+
+    /// @notice Withdraw the caller's available escrow. Use address(0) for native QOR.
+    function withdraw(address token, uint256 amount) external nonReentrant {
+        if (amount == 0) revert InvalidQuantity();
+        _debit(msg.sender, token, amount);
+        emit Withdrawn(msg.sender, token, amount);
+
+        if (token == address(0)) {
+            (bool ok,) = msg.sender.call{value: amount}("");
+            if (!ok) revert TransferFailed();
+        } else {
+            uint256 beforeBalance = _tokenBalance(token, address(this));
+            uint256 beforeRecipient = _tokenBalance(token, msg.sender);
+            _transferToken(token, abi.encodeCall(IERC20Escrow.transfer, (msg.sender, amount)));
+            uint256 afterBalance = _tokenBalance(token, address(this));
+            uint256 afterRecipient = _tokenBalance(token, msg.sender);
+            if (
+                afterBalance > beforeBalance || beforeBalance - afterBalance != amount
+                    || afterRecipient < beforeRecipient || afterRecipient - beforeRecipient != amount
+            ) revert InexactTransfer();
+        }
     }
 
     /// @notice Fill the entire signed sell amount. The caller supplies buyAmount from their escrow.
@@ -72,6 +122,19 @@ contract Settlement {
         uint256 balance = escrowBalance[account][token];
         if (balance < amount) revert InsufficientEscrow();
         escrowBalance[account][token] = balance - amount;
+    }
+
+    function _tokenBalance(address token, address account) private view returns (uint256) {
+        (bool ok, bytes memory result) = token.staticcall(abi.encodeCall(IERC20Escrow.balanceOf, (account)));
+        if (!ok || result.length != 32) revert TransferFailed();
+        return abi.decode(result, (uint256));
+    }
+
+    function _transferToken(address token, bytes memory data) private {
+        (bool ok, bytes memory result) = token.call(data);
+        if (!ok || (result.length != 0 && (result.length != 32 || abi.decode(result, (uint256)) != 1))) {
+            revert TransferFailed();
+        }
     }
 
     function _emitFill(IntentLib.Intent calldata intent, address counterparty, uint256 buyAmount) private {

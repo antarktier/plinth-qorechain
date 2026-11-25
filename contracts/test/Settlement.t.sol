@@ -6,10 +6,12 @@ import {IntentLib} from "../src/lib/IntentLib.sol";
 import {PQC_VERIFY, PQC_KEY_STATUS} from "../src/interfaces/IQorePQC.sol";
 import {MockQorePQC, QorePQCMockTest} from "./mocks/MockQorePQC.sol";
 
+import {MockERC20} from "./mocks/MockERC20.sol";
+
 contract SettlementTest is QorePQCMockTest {
     bytes private constant TRADER_KEY = hex"c0ffee";
     address private constant TRADER = address(0xa11ce);
-    address private constant BUY_TOKEN = address(0x20);
+    MockERC20 private fUSD;
 
     Settlement private settlement;
     MockQorePQC private keys;
@@ -21,7 +23,8 @@ contract SettlementTest is QorePQCMockTest {
         keys = installQorePQCMocks();
         keys.setKeyStatus(TRADER, MockQorePQC.KeyStatus(true, 1, TRADER_KEY, true));
         settlement = new Settlement();
-        order = IntentLib.Intent(TRADER, address(0), BUY_TOKEN, 10, 20, 200, 255, address(settlement), 9800);
+        fUSD = new MockERC20();
+        order = IntentLib.Intent(TRADER, address(0), address(fUSD), 10, 20, 200, 255, address(settlement), 9800);
     }
 
     function test_RejectsWrongSettlement() public {
@@ -91,6 +94,62 @@ contract SettlementTest is QorePQCMockTest {
     function test_UnfundedFillLeavesNonceFree() public {
         expectFillRevert(Settlement.InsufficientEscrow.selector, 20);
         assert(!settlement.nonceUsed(TRADER, order.nonce));
+    }
+
+    function test_FillsAtDeadlineAndRejectsReplay() public {
+        vm.warp(order.deadline);
+        fundTrader(10);
+        fundCounterparty(45);
+        vm.expectEmit(true, true, true, true, address(settlement));
+        emit Settlement.IntentFilled(TRADER, order.nonce, address(this), address(0), address(fUSD), 10, 20);
+        settlement.settle(order, sign(order, TRADER_KEY), 20);
+        assert(settlement.nonceUsed(TRADER, 255));
+        assert(!settlement.nonceUsed(address(this), 255));
+
+        expectFillRevert(Settlement.NonceUsed.selector, 20);
+        order.nonce = 256;
+        fundTrader(10);
+        settlement.settle(order, sign(order, TRADER_KEY), 25);
+        assert(settlement.nonceUsed(TRADER, 255));
+        assert(settlement.nonceUsed(TRADER, 256));
+        assert(settlement.escrowBalance(TRADER, address(fUSD)) == 45);
+        assert(settlement.escrowBalance(address(this), address(0)) == 20);
+        assert(settlement.escrowBalance(TRADER, address(0)) == 0);
+        assert(settlement.escrowBalance(address(this), address(fUSD)) == 0);
+    }
+
+    function test_UnfundedCounterpartyRollsBackTraderDebit() public {
+        fundTrader(10);
+        expectFillRevert(Settlement.InsufficientEscrow.selector, 20);
+        assert(!settlement.nonceUsed(TRADER, order.nonce));
+        assert(settlement.escrowBalance(TRADER, address(0)) == 10);
+    }
+
+    function testFuzz_FillConservesEscrowAndConsumesArbitraryNonce(uint128 sell, uint128 buy, uint64 nonce) public {
+        order.sellAmount = uint256(sell) + 1;
+        order.minBuyAmount = uint256(buy) + 1;
+        order.nonce = nonce;
+        fundTrader(order.sellAmount);
+        fundCounterparty(order.minBuyAmount);
+
+        settlement.settle(order, sign(order, TRADER_KEY), order.minBuyAmount);
+        assert(settlement.nonceUsed(TRADER, nonce));
+        assert(settlement.escrowBalance(TRADER, address(0)) == 0);
+        assert(settlement.escrowBalance(address(this), address(fUSD)) == 0);
+        assert(settlement.escrowBalance(TRADER, address(fUSD)) == fUSD.balanceOf(address(settlement)));
+        assert(settlement.escrowBalance(address(this), address(0)) == address(settlement).balance);
+    }
+
+    function fundTrader(uint256 amount) private {
+        vm.deal(TRADER, amount);
+        vm.prank(TRADER);
+        settlement.depositNative{value: amount}();
+    }
+
+    function fundCounterparty(uint256 amount) private {
+        fUSD.mint(address(this), amount);
+        fUSD.approve(address(settlement), amount);
+        settlement.depositToken(address(fUSD), amount);
     }
 
     function expectFillRevert(bytes4 selector, uint256 buyAmount) private {

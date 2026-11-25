@@ -4,6 +4,9 @@ pragma solidity ^0.8.24;
 import {IQorePQC, PQC_VERIFY, PQC_KEY_STATUS} from "../../src/interfaces/IQorePQC.sol";
 
 interface Vm {
+    function deal(address account, uint256 balance) external;
+    function prank(address sender) external;
+    function expectEmit(bool topic1, bool topic2, bool topic3, bool data, address emitter) external;
     function chainId(uint256 newChainId) external;
     function warp(uint256 newTimestamp) external;
     function etch(address target, bytes calldata code) external;
