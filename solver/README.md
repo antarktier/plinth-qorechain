@@ -51,6 +51,8 @@ SOLVER_DRY_RUN_BALANCE=1000000 pnpm --filter @plinth/solver serve
 
 The CLI binds to `127.0.0.1:8787` by default. Set `HOST` and `PORT` to change the listener. The offline dry run uses `SOLVER_DRY_RUN_BALANCE` raw units per escrow slot (default zero) and requires each intent to include its PQ public key. With `SOLVER_RPC_URL`, the CLI checks Diana chain ID 9800 and reads escrow balances and nonces from Settlement. It looks up each trader’s registered ML-DSA-87 key through `SOLVER_REST_URL` (defaults to the public Diana REST endpoint when RPC is set). The chain key must have proof of possession. If the request also supplies a key, the two must agree.
 
+Set `SOLVER_COLLECT_FEES=true` to allow the solver to collect prorated fees.
+
 For live submission, also set `SOLVER_KEY_FILE` to an owner-readable file under `keys/` containing the solver’s `0x`-prefixed classical private key. The server derives the solver address from that key, simulates `settleBatch` before submission, and records the transaction hash and result. The account needs gas and a live Diana EVM window that permits a transaction to Settlement. See the [Diana runbook](../README.md#live-diana-deployment-and-ring-demo).
 
 Use a JSON body of the form `{ intent: { order, maxSolverFee }, signature, pqPublicKey? }` for `POST /intents`. Pass the `MessageSignature` object returned by `signBatchIntent` as `signature`, preserving its base64 fields. Encode every integer in the intent as a decimal string, including `chainId: "9800"` and the Unix-seconds `deadline`. Encode the optional ML-DSA-87 public key as 0x-prefixed hex. Addresses may be lowercase or checksummed. The response contains the pool ID, normalized intent, raw ML-DSA-87 signature as hex, and status.

@@ -8,5 +8,5 @@
 6. **Live Diana deployment.** Account generation, status checks, PQC registration, scoped windows, deployment, and ring demo tooling are implemented. Funded deployment to `qorechain-diana` and live verification with registered keys are pending.
 7. **Two-stage QCAI audit.** Audit the initial implementation, then apply fixes and audit again. Follow the [Workshop 2 audit example](https://github.com/qorechain/build-before-qday/tree/main/workshop-2/01-qday-vault/audit).
 8. **Solver HTTP API.** Complete. Accepts and verifies signed V2 intents, builds and optionally submits batches, and exposes pool and batch state over HTTP and WebSocket.
-9. **Full trading terminal GUI.** Use graphite `#171717`, lime white `#F4F3EF`, concrete `#A3A39E`, and cobalt `#2547C7` with Inter and IBM Plex Mono. Avoid neon and Web3 visuals.
+9. **Full trading terminal GUI.** Complete. Includes V2 signing and live quotes, escrow, the order book, settlement visualization, PQC verification, and a funded local Anvil demo.
 10. **Submission pack.** Assemble the demo, deployment evidence, and hackathon submission materials.

@@ -19,3 +19,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: forge test
+      - run: pnpm --filter @plinth/app build
+      - run: pnpm --filter @plinth/app exec playwright install --with-deps chromium
+      - run: pnpm --filter @plinth/app test:e2e

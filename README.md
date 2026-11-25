@@ -96,6 +96,25 @@ Window spending caps include transaction value and the maximum gas fee. `keys/`,
 
 Run `pnpm --filter @plinth/solver serve` with `SOLVER_SETTLEMENT` and `SOLVER_ADDRESS` set to nonzero EVM addresses. The server accepts signed V2 intents, builds batches, and streams pool and batch events. Configure the Diana RPC and a signer file for submission. Request shapes, event names, and dry-run settings are documented in the [solver README](solver/README.md).
 
+## Trading terminal
+
+Run the protocol and terminal in separate shells from the repository root.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm devnet
+```
+
+```sh
+pnpm --filter @plinth/app dev
+```
+
+Open Vite's local URL. The terminal detects the loopback solver and labels the session **LOCAL DEVNET · ANVIL 9800**. Connect Dev trader A, suggest an unused nonce, sell 100 QOR for a minimum of 100 PLB, and preview the quote. Sign and submit, then trigger settlement. The seeded PLB → PLC and PLC → QOR orders complete the ring. The terminal also shows a pre-settled example, live escrow changes, chain events, and key and signature inspection.
+
+The three-pane layout uses graphite, lime white, concrete grey, and cobalt. Inter carries the interface and IBM Plex Mono aligns addresses, amounts, and timestamps. The settlement diagram traces debits and credits alongside a token conservation table.
+
+See the [terminal README](app/README.md) for Diana configuration, the Anvil verification model, and browser testing.
+
 ## Batch gas and Diana capacity
 
 Run the isolated benchmarks with `forge test -vvvv --match-contract 'BatchGas[0-9]+'` and read the `BatchGasMeasured` events. The tests use the default Solidity 0.8.24 build, distinct traders and assets in a ring, funded sell slots, new buy and fee slots, a fee on each fill, full-size PQ keys, and 4,627-byte signatures. Mock gas measures the settlement call before refunds, excluding test setup, transaction intrinsic gas, and precompile execution.
@@ -122,6 +141,9 @@ Install Foundry, Node.js 22 or newer, and the pnpm version in `package.json`. Ru
 pnpm install --frozen-lockfile
 pnpm test
 forge test
+pnpm --filter @plinth/app build
+pnpm --filter @plinth/app exec playwright install chromium
+pnpm --filter @plinth/app test:e2e
 ```
 
 `packages/intent` contains the TypeScript codec, signing, and verification. `contracts` contains the Solidity settlement contract, codec, precompile interface, and Foundry tests. To regenerate the committed cross-language fixture, run `pnpm --filter @plinth/intent fixture`. Run `pnpm --filter @plinth/solver fixture` to regenerate the signed V2 ring and ready-to-submit calldata. The TypeScript suite checks the fixture's real ML-DSA-87 signatures. Foundry matches the full verifier calldata and settles the fixture with mocked precompiles, checking trader escrow, conservation, fees, and events.
