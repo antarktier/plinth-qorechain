@@ -21,6 +21,7 @@ contract Settlement {
     error WrongChain();
     error Expired();
     error InvalidAssets();
+    error IncompatiblePair();
     error InvalidQuantity();
     error PriceBelowMinimum();
     error NonceUsed();
@@ -98,11 +99,32 @@ contract Settlement {
         nonReentrant
     {
         _consume(intent, signature, buyAmount);
+        _exchange(intent, msg.sender, buyAmount);
+    }
+
+    /// @notice Fill two signed intents against each other using only their traders' escrow.
+    function settleBilateral(
+        IntentLib.Intent calldata first,
+        bytes calldata firstSignature,
+        IntentLib.Intent calldata second,
+        bytes calldata secondSignature
+    ) external nonReentrant {
+        if (first.sellToken != second.buyToken || first.buyToken != second.sellToken) {
+            revert IncompatiblePair();
+        }
+
+        _consume(first, firstSignature, second.sellAmount);
+        _consume(second, secondSignature, first.sellAmount);
+        _exchange(first, second.trader, second.sellAmount);
+        _emitFill(second, first.trader, first.sellAmount);
+    }
+
+    function _exchange(IntentLib.Intent calldata intent, address counterparty, uint256 buyAmount) private {
         _debit(intent.trader, intent.sellToken, intent.sellAmount);
-        _debit(msg.sender, intent.buyToken, buyAmount);
-        escrowBalance[msg.sender][intent.sellToken] += intent.sellAmount;
+        _debit(counterparty, intent.buyToken, buyAmount);
+        escrowBalance[counterparty][intent.sellToken] += intent.sellAmount;
         escrowBalance[intent.trader][intent.buyToken] += buyAmount;
-        _emitFill(intent, msg.sender, buyAmount);
+        _emitFill(intent, counterparty, buyAmount);
     }
 
     function _consume(IntentLib.Intent calldata intent, bytes calldata signature, uint256 buyAmount) private {

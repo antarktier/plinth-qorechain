@@ -10,6 +10,8 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 
 contract SettlementTest is QorePQCMockTest {
     bytes private constant TRADER_KEY = hex"c0ffee";
+    bytes private constant COUNTERPARTY_KEY = hex"beef";
+    address private constant RELAYER = address(0xdead);
     address private constant TRADER = address(0xa11ce);
     MockERC20 private fUSD;
 
@@ -138,6 +140,127 @@ contract SettlementTest is QorePQCMockTest {
         assert(settlement.escrowBalance(address(this), address(fUSD)) == 0);
         assert(settlement.escrowBalance(TRADER, address(fUSD)) == fUSD.balanceOf(address(settlement)));
         assert(settlement.escrowBalance(address(this), address(0)) == address(settlement).balance);
+    }
+
+    function test_BilateralFillEmitsBothFillsAndRejectsReplayOfSecondIntent() public {
+        IntentLib.Intent memory second = matchedOrder();
+        fundTrader(10);
+        fundCounterparty(20);
+        vm.expectEmit(true, true, true, true, address(settlement));
+        emit Settlement.IntentFilled(TRADER, order.nonce, address(this), address(0), address(fUSD), 10, 20);
+        vm.expectEmit(true, true, true, true, address(settlement));
+        emit Settlement.IntentFilled(address(this), second.nonce, TRADER, address(fUSD), address(0), 20, 10);
+        matchOrders(second, sign(second, COUNTERPARTY_KEY));
+        assert(settlement.nonceUsed(TRADER, order.nonce));
+        assert(settlement.nonceUsed(address(this), second.nonce));
+        assert(settlement.escrowBalance(RELAYER, address(fUSD)) == 0);
+
+        order.nonce += 1;
+        vm.expectRevert(abi.encodeWithSelector(Settlement.NonceUsed.selector));
+        matchOrders(second, sign(second, COUNTERPARTY_KEY));
+        assert(!settlement.nonceUsed(TRADER, order.nonce));
+    }
+
+    function test_BilateralRejectsIncompatibleTokens() public {
+        IntentLib.Intent memory second = matchedOrder();
+        second.buyToken = address(0xbeef);
+        vm.expectRevert(abi.encodeWithSelector(Settlement.IncompatiblePair.selector));
+        matchOrders(second, sign(second, COUNTERPARTY_KEY));
+    }
+
+    function test_BilateralRejectsFirstPriceBound() public {
+        IntentLib.Intent memory second = matchedOrder();
+        order.minBuyAmount = second.sellAmount + 1;
+        vm.expectRevert(abi.encodeWithSelector(Settlement.PriceBelowMinimum.selector));
+        matchOrders(second, sign(second, COUNTERPARTY_KEY));
+    }
+
+    function test_BilateralRejectsSecondPriceBound() public {
+        IntentLib.Intent memory second = matchedOrder();
+        second.minBuyAmount = order.sellAmount + 1;
+        vm.expectRevert(abi.encodeWithSelector(Settlement.PriceBelowMinimum.selector));
+        matchOrders(second, sign(second, COUNTERPARTY_KEY));
+        assert(!settlement.nonceUsed(TRADER, order.nonce));
+    }
+
+    function test_BilateralRejectsExpiredSecondIntent() public {
+        IntentLib.Intent memory second = matchedOrder();
+        second.deadline = 99;
+        vm.expectRevert(abi.encodeWithSelector(Settlement.Expired.selector));
+        matchOrders(second, sign(second, COUNTERPARTY_KEY));
+        assert(!settlement.nonceUsed(TRADER, order.nonce));
+    }
+
+    function test_BilateralRejectsSecondSignatureForDifferentOrder() public {
+        IntentLib.Intent memory second = matchedOrder();
+        bytes memory signature = sign(second, COUNTERPARTY_KEY);
+        second.sellAmount += 1;
+        vm.expectRevert(abi.encodeWithSelector(Settlement.InvalidSignature.selector));
+        matchOrders(second, signature);
+        assert(!settlement.nonceUsed(TRADER, order.nonce));
+        assert(!settlement.nonceUsed(address(this), second.nonce));
+    }
+
+    function test_BilateralRejectsDuplicateNonceForSameTrader() public {
+        IntentLib.Intent memory second = matchedOrder();
+        second.trader = TRADER;
+        vm.expectRevert(abi.encodeWithSelector(Settlement.NonceUsed.selector));
+        matchOrders(second, sign(second, TRADER_KEY));
+        assert(!settlement.nonceUsed(TRADER, order.nonce));
+    }
+
+    function test_BilateralRollsBackBothSidesOnInsufficientEscrowAndCanRetry() public {
+        IntentLib.Intent memory second = matchedOrder();
+        bytes memory signature = sign(second, COUNTERPARTY_KEY);
+        fundTrader(10);
+        fundCounterparty(19);
+        vm.expectRevert(abi.encodeWithSelector(Settlement.InsufficientEscrow.selector));
+        matchOrders(second, signature);
+        assert(!settlement.nonceUsed(TRADER, order.nonce));
+        assert(!settlement.nonceUsed(address(this), second.nonce));
+        assert(settlement.escrowBalance(TRADER, address(0)) == 10);
+        assert(settlement.escrowBalance(address(this), address(fUSD)) == 19);
+        assert(settlement.escrowBalance(TRADER, address(fUSD)) == 0);
+        assert(settlement.escrowBalance(address(this), address(0)) == 0);
+
+        fundCounterparty(1);
+        matchOrders(second, signature);
+        assert(settlement.escrowBalance(TRADER, address(fUSD)) == 20);
+        assert(settlement.escrowBalance(address(this), address(0)) == 10);
+    }
+
+    function testFuzz_BilateralConservesEachAsset(uint128 firstSell, uint128 secondSell, uint64 nonce) public {
+        order.sellAmount = uint256(firstSell) + 1;
+        order.minBuyAmount = uint256(secondSell);
+        order.nonce = nonce;
+        IntentLib.Intent memory second = matchedOrder();
+        second.sellAmount = uint256(secondSell) + 1;
+        second.minBuyAmount = order.sellAmount;
+        fundTrader(order.sellAmount + 1);
+        fundCounterparty(second.sellAmount + 2);
+
+        matchOrders(second, sign(second, COUNTERPARTY_KEY));
+        assert(settlement.nonceUsed(TRADER, nonce));
+        assert(settlement.nonceUsed(address(this), nonce));
+        assert(settlement.escrowBalance(TRADER, address(0)) == 1);
+        assert(settlement.escrowBalance(address(this), address(fUSD)) == 2);
+        assert(settlement.escrowBalance(TRADER, address(fUSD)) == second.sellAmount);
+        assert(settlement.escrowBalance(address(this), address(0)) == order.sellAmount);
+        assert(address(settlement).balance == order.sellAmount + 1);
+        assert(fUSD.balanceOf(address(settlement)) == second.sellAmount + 2);
+    }
+
+    function matchedOrder() private returns (IntentLib.Intent memory) {
+        keys.setKeyStatus(address(this), MockQorePQC.KeyStatus(true, 1, COUNTERPARTY_KEY, true));
+        return
+            IntentLib.Intent(
+                address(this), address(fUSD), address(0), 20, 10, 200, order.nonce, address(settlement), 9800
+            );
+    }
+
+    function matchOrders(IntentLib.Intent memory second, bytes memory signature) private {
+        vm.prank(RELAYER);
+        settlement.settleBilateral(order, sign(order, TRADER_KEY), second, signature);
     }
 
     function fundTrader(uint256 amount) private {

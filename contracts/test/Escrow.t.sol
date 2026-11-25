@@ -28,6 +28,7 @@ contract EscrowTest is QorePQCMockTest {
             expectGuard(abi.encodeCall(Settlement.depositToken, (address(fUSD), 1)));
             IntentLib.Intent memory intent;
             expectGuard(abi.encodeCall(Settlement.settle, (intent, hex"", 1)));
+            expectGuard(abi.encodeCall(Settlement.settleBilateral, (intent, hex"", intent, hex"")));
         }
     }
 
