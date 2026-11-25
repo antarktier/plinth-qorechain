@@ -115,7 +115,7 @@ Run `bun --filter @plinth/solver serve` with `SOLVER_SETTLEMENT` and `SOLVER_ADD
 
 ## Trading terminal
 
-See the [terminal design](DESIGN.md) for layout, tokens, and accessibility decisions.
+Live on QoreChain Diana at **[https://plinth.antarktier.com](https://plinth.antarktier.com)** (served on Cloudflare Workers Static Assets with `workers_dev: false` and `preview_urls: false`). See the [terminal design](DESIGN.md) for layout, tokens, and accessibility decisions.
 
 Run the protocol and terminal in separate shells from the repository root.
 

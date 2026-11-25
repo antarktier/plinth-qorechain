@@ -1,6 +1,6 @@
 # Plinth trading terminal
 
-`@plinth/app` is the Vite, React, TypeScript, Tailwind, and Radix interface for Plinth. It shows V2 order bounds, live solver estimates, escrow and wallet balances, an intent pool and event stream, batch fills and conservation, and PQC key and signature verification.
+`@plinth/app` is the Vite, React, TypeScript, Base UI, and Lucide interface for Plinth, built on the shared Recall/Hyge neutral token kit with Plinth cobalt brand overrides, continuous squircles, `AppShell` navigation (`Terminal`, `Order book`, `Settlement`, `Verification`), and a `System`/`Light`/`Dark` theme selector. It shows V2 order bounds, live solver estimates, escrow and wallet balances, an intent pool and event stream, batch fills and conservation, and PQC key and signature verification.
 
 [Terminal design](../DESIGN.md) documents the layout, tokens, and accessibility decisions.
 
@@ -18,6 +18,8 @@ The launcher binds Anvil to `127.0.0.1:8545` and the HTTP/WS solver to `127.0.0.
 The devnet uses public deterministic Anvil identities. Browser signing and solver admission use real hybrid signatures. The etched Foundry mock checks a key-and-payload binding supplied by the local submitter after signature verification. The inspector independently verifies ML-DSA-87 and calls the mock precompile. Anvil requires no funds or extension.
 
 ## Diana
+
+Hosted live at **[https://plinth.antarktier.com](https://plinth.antarktier.com)** (custom domain on Cloudflare Workers Static Assets; `workers.dev` and preview URLs disabled).
 
 Diana mode defaults to the [live Plinth deployment](../README.md#live-on-qorechain-diana-testnet). Set any of the following in `app/.env.local` before running or building the app. Keep values public because Vite exposes them to browsers.
 
