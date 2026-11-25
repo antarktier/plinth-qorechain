@@ -1,3 +1,5 @@
+/// <reference lib="es2023.intl" />
+
 import type { ReactNode } from "react";
 import { BaseError, formatUnits } from "viem";
 import type { Asset } from "./protocol";
@@ -11,11 +13,34 @@ export function errorText(error: unknown) {
   return error instanceof Error ? error.message : "The request failed. Try again.";
 }
 export const timeNow = () => Math.floor(Date.now() / 1000);
-export const units = (value: string | bigint, asset?: Asset) =>
-  asset ? formatUnits(BigInt(value), asset.decimals) : String(value);
+export const exactUnits = (value: string | bigint, asset?: Asset) =>
+  formatUnits(BigInt(value), asset?.decimals ?? 0);
+
+function displayAmount(exact: string, maximumFractionDigits: number) {
+  const formatted = new Intl.NumberFormat("en-US", { maximumFractionDigits }).format(
+    exact as `${number}`,
+  );
+  return (
+    <span className="amount" title={exact}>
+      {formatted === exact ? (
+        formatted
+      ) : (
+        <>
+          <span aria-hidden="true">{formatted}</span>
+          <span className="sr-only">{exact}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+export function units(value: string | bigint, asset?: Asset) {
+  return displayAmount(exactUnits(value, asset), Math.min(asset?.decimals ?? 0, 6));
+}
+
 export function rate(output: string, input: string) {
   const ratio = Number(output) / Number(input);
-  return Number.isFinite(ratio) && ratio > 0 ? Number(ratio.toPrecision(7)).toString() : "—";
+  return Number.isFinite(ratio) && ratio > 0 ? displayAmount(String(ratio), 6) : null;
 }
 export function Pane({
   title,

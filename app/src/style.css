@@ -121,6 +121,7 @@ pre,
 dd,
 td,
 input,
+.amount,
 .network-tag {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
@@ -355,6 +356,8 @@ footer a {
 .readouts dt {
   color: var(--muted);
 }
+#sell-escrow,
+.availability,
 .readouts dd {
   text-align: end;
   overflow-wrap: anywhere;

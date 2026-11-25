@@ -3,7 +3,7 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { GitMerge } from "lucide-react";
 import type { Address, Hex } from "viem";
 import type { Asset, Batch, Fill, PoolIntent } from "./protocol";
-import { Account, Pane, rate, short, Tx, units } from "./ui";
+import { Account, exactUnits, Pane, rate, short, Tx, units } from "./ui";
 
 export type ChainFill = Fill & {
   trader: Address;
@@ -180,7 +180,8 @@ export function Market({
                       <tbody>
                         {displayed.map((entry) => {
                           const { order, maxSolverFee } = entry.intent;
-                          const size = units(order.sellAmount, asset(order.sellToken));
+                          const sell = asset(order.sellToken);
+                          const buy = asset(order.buyToken);
                           const seconds = Math.max(0, Number(order.deadline) - now);
                           return (
                             <tr key={entry.id}>
@@ -195,11 +196,14 @@ export function Market({
                                 <br />
                                 <Account address={order.trader} local={local} />
                               </th>
-                              <td>{size}</td>
+                              <td>{units(order.sellAmount, sell)}</td>
                               <td>
-                                {rate(units(order.minBuyAmount, asset(order.buyToken)), size)}
+                                {rate(
+                                  exactUnits(order.minBuyAmount, buy),
+                                  exactUnits(order.sellAmount, sell),
+                                ) ?? "—"}
                               </td>
-                              <td>{units(maxSolverFee, asset(order.buyToken))}</td>
+                              <td>{units(maxSolverFee, buy)}</td>
                               <td>{order.nonce}</td>
                               <td
                                 title={new Date(

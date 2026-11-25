@@ -390,7 +390,7 @@ export function Ticket({
             />
           </label>
         </div>
-        {limit !== "—" && (
+        {limit && (
           <dl className="readouts">
             <div>
               <dt>Limit price</dt>

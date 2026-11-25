@@ -1,12 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { encodeBatchIntent, signBatchIntent, verifyBatchIntent } from "@plinth/intent";
-import { bytesToHex, parseEther, type Address, type PublicClient } from "viem";
+import { bytesToHex, parseEther, parseUnits, type Address, type PublicClient } from "viem";
 import { Escrow, Verification } from "./AccountPanels";
 import { devIdentity } from "./dev-keys";
 import { Market, type ChainBatch } from "./Market";
 import { hydrate, QOR, type Asset, type Draft, type PoolIntent } from "./protocol";
 import { Ticket, validateTicket } from "./Ticket";
+import { units } from "./ui";
 import { connectWallet } from "./wallet";
 
 const token: Asset = {
@@ -14,6 +15,25 @@ const token: Asset = {
   address: "0x0000000000000000000000000000000000000123",
   decimals: 18,
 };
+
+it.each([
+  ["8997.999353173164934967", "8,997.999353", token],
+  ["8997.5", "8,997.5", token],
+  ["-1234.9999999", "-1,235", token],
+  ["9007199254740993.123456", "9,007,199,254,740,993.123456", token],
+  ["1125.12", "1,125.12", { ...token, decimals: 2 }],
+  ["975", "975", token],
+] as const)("displays %s as %s and exposes the exact amount", (exact, display, asset) => {
+  const baseUnits = parseUnits(exact, asset.decimals);
+  render(units(baseUnits, asset));
+  const readout = screen.getByTitle(exact);
+  const visible = screen.getByText(display, { exact: true });
+  expect(readout.contains(visible)).toBe(true);
+  if (display !== exact) {
+    expect(visible.getAttribute("aria-hidden")).toBe("true");
+    expect(readout.querySelector(".sr-only")?.textContent).toBe(exact);
+  }
+});
 const settlement = "0x0000000000000000000000000000000000000321" as Address;
 const network = {
   rpc: "http://127.0.0.1:8545",
@@ -95,8 +115,10 @@ describe("intent ticket", () => {
     );
     fireEvent.change(screen.getByLabelText(/^Sell amount/), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText(/^Minimum buy/), { target: { value: "4" } });
-    expect(await screen.findByText("4 PLB")).toBeTruthy();
-    expect(screen.getByText("0 PLB")).toBeTruthy();
+    expect((await screen.findByText("4", { exact: true })).closest("dd")?.textContent).toBe(
+      "4 PLB",
+    );
+    expect(screen.getByText("0", { exact: true }).closest("dd")?.textContent).toBe("0 PLB");
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(network.solver + "/quote");
     const request = JSON.parse(init.body as string);
