@@ -56,6 +56,46 @@ The batch aggregates credits and debits for each escrow account and token before
 | PQC_VERIFY | `0x0000000000000000000000000000000000000a01` |
 | PQC_KEY_STATUS | `0x0000000000000000000000000000000000000a02` |
 
+## Live Diana deployment and ring demo
+
+Run from the repo root with Node 22+, pnpm, and Foundry. The scripts check both chain IDs before accessing Diana. They use the [Diana REST API](https://api-testnet.qore.host) and [Diana EVM RPC](https://evm-testnet.qore.host) by default.
+
+```sh
+pnpm install --frozen-lockfile
+forge build
+pnpm diana:accounts --public-only
+```
+
+Fund the four printed `qor1…` addresses with Diana test QOR. Start with about **5 QOR for the deployer** and **2 QOR per trader**. These estimates cover gas and trader A’s 0.01 QOR deposit. The command always prints only public account information and reuses the same accounts on repeat runs. The four BIP-39 mnemonics in `keys/diana-accounts.json` recover both the Ethereum-compatible classical key and the canonical ML-DSA-87 key. Keep the file private. Use `--force` only when deliberately replacing the throwaway accounts and resetting the local deployment record.
+
+```sh
+pnpm diana:status              # Check QOR balances, PQC registration, and window scope
+pnpm diana:register            # Enroll each funded account with ML-DSA-87 proof of possession
+pnpm diana:windows --deploy    # Authorize bounded contract creation for the deployer
+pnpm diana:deploy              # Deploy Settlement and the two mintable demo assets
+pnpm diana:windows             # Open target-scoped EVM windows for the ring
+pnpm diana:demo                # Fund shortfalls, sign, match, submit, and verify
+```
+
+Registration skips accounts with the matching registered key and reports any accounts that still need gas. Deployment reuses confirmed addresses and resumes pending transactions from `keys/diana-deployment.json`. The creation window has transaction, spending, and block limits. Set a target allowlist after deployment because a nonempty list blocks contract creation. The demo windows limit every account to Settlement and any demo token contracts it needs. Run `pnpm diana:status` to inspect remaining capacity and reopen windows before retrying if needed.
+
+The ring trades native QOR → PLB → PLC → native QOR, using permissioned-mint demo tokens so that only test QOR needs manual funding. The scripts check existing wallet and escrow balances, mint only the token shortfall, and deposit only the missing sell amounts. A new demo invocation signs fresh intent nonces. The script verifies all three fill events and the exact escrow changes after settlement, then reports transaction and contract links to the Diana explorer.
+
+| Variable | Default |
+| --- | --- |
+| `DIANA_REST_URL` | `https://api-testnet.qore.host` |
+| `DIANA_RPC_URL` | `https://evm-testnet.qore.host` |
+| `DIANA_NATIVE_GAS_PRICE` | `0.15uqor` per gas |
+| `DIANA_WINDOW_BLOCKS` | 600 blocks |
+| `DIANA_WINDOW_MAX_TXS` | 4 for deployer, 2 per trader |
+| `DIANA_WINDOW_MAX_UQOR` | 2,000,000 uqor for deployer, 500,000 uqor per trader |
+
+Window spending caps include transaction value and the maximum gas fee. `keys/`, `.env`, and `.env.*` are gitignored, with an exception for `.env.example`. Funded deployment and settlement verification are tracked in [TODO.md](TODO.md).
+
+## Solver HTTP and WebSocket API
+
+Run `pnpm --filter @plinth/solver serve` with `SOLVER_SETTLEMENT` and `SOLVER_ADDRESS` set to nonzero EVM addresses. The server accepts signed V2 intents, builds batches, and streams pool and batch events. Configure the Diana RPC and a signer file for submission. Request shapes, event names, and dry-run settings are documented in the [solver README](solver/README.md).
+
 ## Batch gas and Diana capacity
 
 Run the isolated benchmarks with `forge test -vvvv --match-contract 'BatchGas[0-9]+'` and read the `BatchGasMeasured` events. The tests use the default Solidity 0.8.24 build, distinct traders and assets in a ring, funded sell slots, new buy and fee slots, a fee on each fill, full-size PQ keys, and 4,627-byte signatures. Mock gas measures the settlement call before refunds, excluding test setup, transaction intrinsic gas, and precompile execution.
