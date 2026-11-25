@@ -19,18 +19,18 @@ The devnet uses public deterministic Anvil identities. Browser signing and solve
 
 ## Diana
 
-Set the following in `app/.env.local` before running or building the app. Keep values public because Vite exposes them to browsers.
+Diana mode defaults to the [live Plinth deployment](../README.md#live-on-qorechain-diana-testnet). Set any of the following in `app/.env.local` before running or building the app. Keep values public because Vite exposes them to browsers.
 
 | Setting | Value |
 | --- | --- |
-| `VITE_DIANA_SETTLEMENT` | Deployed Settlement EVM address |
-| `VITE_DIANA_SOLVER_URL` | Plinth solver base URL with browser-accessible HTTP and WebSocket |
-| `VITE_DIANA_ASSETS` | JSON array of ERC-20 objects with `symbol`, `address`, and `decimals` |
-| `VITE_DIANA_FROM_BLOCK` | Settlement deployment block for full chain history. Defaults to a recent window. |
+| `VITE_DIANA_SETTLEMENT` | Settlement EVM address. Defaults to the live Plinth Settlement. |
+| `VITE_DIANA_SOLVER_URL` | Optional Plinth solver base URL with browser-accessible HTTP and WebSocket |
+| `VITE_DIANA_ASSETS` | JSON array of ERC-20 objects with `symbol`, `address`, and `decimals`. Defaults to PLB and PLC with six decimals each. |
+| `VITE_DIANA_FROM_BLOCK` | First block to scan for settlements. Defaults to `10706787`, which includes the live demo ring. |
 | `VITE_DIANA_RPC_URL` | Defaults to `https://evm-testnet.qore.host` |
 | `VITE_DIANA_REST_URL` | Defaults to `https://api-testnet.qore.host` |
 
-Select **QoreChain Diana** and connect QoreX. A trader needs a registered, possession-proven ML-DSA-87 key and a live EVM authorization window for escrow transactions. The ticket passes the raw V2 payload to QoreX hybrid `signArbitrary`. EVM actions use QoreX's EIP-6963 provider or a compatible injected EVM wallet with the same account. Current QoreX store builds report hybrid message signing and EVM sends as unavailable. Funded Diana verification requires a deployment and compatible wallet capabilities. [QoreX integration documentation](https://docs.qorechain.io/developer-tools/qorex-integrations/)
+Select **QoreChain Diana** and connect QoreX. A trader needs a registered, possession-proven ML-DSA-87 key and a live EVM authorization window for escrow transactions. The ticket passes the raw V2 payload to QoreX hybrid `signArbitrary`. EVM actions use QoreX's EIP-6963 provider or a compatible injected EVM wallet with the same account. Current QoreX store builds report hybrid message signing and EVM sends as unavailable. Interactive trading on Diana requires compatible wallet capabilities. [QoreX integration documentation](https://docs.qorechain.io/developer-tools/qorex-integrations/)
 
 ## Checks
 

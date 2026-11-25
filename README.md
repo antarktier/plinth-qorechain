@@ -56,7 +56,19 @@ The batch aggregates credits and debits for each escrow account and token before
 | PQC_VERIFY | `0x0000000000000000000000000000000000000a01` |
 | PQC_KEY_STATUS | `0x0000000000000000000000000000000000000a02` |
 
-## Live Diana deployment and ring demo
+## Live on QoreChain Diana testnet
+
+| Contract | EVM address | Deployment transaction |
+| --- | --- | --- |
+| Settlement | [`0x59f93023192F023F041a088612c7eBF6217de452`](https://explore.qore.network/address/0x59f93023192F023F041a088612c7eBF6217de452) | [Deploy Settlement](https://explore.qore.network/tx/0x2781db84fbda64ed78e5ea2dc2f1f53b6e7d7e0a70b80c8f0350494748b9cf31) |
+| PLB | [`0x51b21E24993802E47F26c7fff2A54B5D043De741`](https://explore.qore.network/address/0x51b21E24993802E47F26c7fff2A54B5D043De741) | [Deploy PLB](https://explore.qore.network/tx/0xe0ff828c94620a25c89503f0118b4fe64f9aecfa36a1b4188bed91d1ecde51c9) |
+| PLC | [`0x980D3fec579eFC005f882D30B5AC6cf34c1E0486`](https://explore.qore.network/address/0x980D3fec579eFC005f882D30B5AC6cf34c1E0486) | [Deploy PLC](https://explore.qore.network/tx/0xafe29bc36a38771b16beb0fac450923bf51190ed6893cc3f85369624393bf744) |
+
+Settlement's native address is `qor1t8unqgce9upr7pq6pzrp93lt7cshmezj3f5csu`. The live three-party ring confirmed in block **10706787**, used **886,092 gas**, and produced **three verified fills**. [Live `settleBatch` transaction](https://explore.qore.network/tx/0x0c441c36aecaa928454b1d52306788fc36a99feb24b11fa6329ad54cb7f72bd3).
+
+Live `pqcKeyStatus` confirmed registered, possession-proven ML-DSA-87 keys (algorithm ID 1) for all four demo accounts: `deployer`, `traderA`, `traderB`, and `traderC`.
+
+## Diana deployment and ring demo runbook
 
 Run from the repo root with Node 22+, pnpm, and Foundry. The scripts check both chain IDs before accessing Diana. They use the [Diana REST API](https://api-testnet.qore.host) and [Diana EVM RPC](https://evm-testnet.qore.host) by default.
 
@@ -71,11 +83,15 @@ Fund the four printed `qor1…` addresses with Diana test QOR. Start with about 
 ```sh
 pnpm diana:status              # Check QOR balances, PQC registration, and window scope
 pnpm diana:register            # Enroll each funded account with ML-DSA-87 proof of possession
-pnpm diana:windows --deploy    # Authorize bounded contract creation for the deployer
+pnpm diana:windows -- --deploy # Authorize bounded contract creation for the deployer
 pnpm diana:deploy              # Deploy Settlement and the two mintable demo assets
 pnpm diana:windows             # Open target-scoped EVM windows for the ring
 pnpm diana:demo                # Fund shortfalls, sign, match, submit, and verify
 ```
+
+Both `pnpm diana:windows -- --deploy` and `pnpm diana:windows --deploy` are accepted.
+
+To fund traders from the deployer, give the deployer enough test QOR for its own operations, the trader top-ups, and native transfer fees. Run `pnpm diana:register` to register the funded deployer, then run `pnpm diana:fund` and rerun `pnpm diana:register` for the traders. Diana disables classical fallback for bank transfers, so the command hybrid-signs with the deployer's registered key. It sends only the shortfall below the configured target and checks the combined shortfalls and fees before sending.
 
 Registration skips accounts with the matching registered key and reports any accounts that still need gas. Deployment reuses confirmed addresses and resumes pending transactions from `keys/diana-deployment.json`. The creation window has transaction, spending, and block limits. Set a target allowlist after deployment because a nonempty list blocks contract creation. The demo windows limit every account to Settlement and any demo token contracts it needs. Run `pnpm diana:status` to inspect remaining capacity and reopen windows before retrying if needed.
 
@@ -86,6 +102,7 @@ The ring trades native QOR → PLB → PLC → native QOR, using permissioned-mi
 | `DIANA_REST_URL` | `https://api-testnet.qore.host` |
 | `DIANA_RPC_URL` | `https://evm-testnet.qore.host` |
 | `DIANA_NATIVE_GAS_PRICE` | `0.15uqor` per gas |
+| `DIANA_TRADER_TARGET_UQOR` | 2,000,000 uqor (2 QOR) per trader |
 | `DIANA_WINDOW_BLOCKS` | 600 blocks |
 | `DIANA_WINDOW_MAX_TXS` | 4 for deployer, 2 per trader |
 | `DIANA_WINDOW_MAX_UQOR` | 2,000,000 uqor for deployer, 500,000 uqor per trader |
@@ -131,7 +148,7 @@ Run the isolated benchmarks with `forge test -vvvv --match-contract 'BatchGas[0-
 - Each V2 `pqcVerify` call carries 7,908 bytes including the key, signature, signing message, and ABI framing. The documented `25,000 + 8 × inputBytes` schedule gives **88,264 gas** and `pqcKeyStatus` adds **2,500 gas**. The estimate adds these charges, calldata gas, and 21,000 transaction base gas to mock execution. [QoreChain precompile gas schedule](https://docs.qorechain.io/developer-guide/evm-precompiles/).
 - Diana's `/qorechain/pqc/v1/evm_limits` reported a **30,000,000 gas** transaction limit and a **16,384-byte** per-call precompile input limit. The same gas cap is documented for QoreChain mainnet, Vladi. Plinth currently binds signatures and execution to Diana. [Live Diana limits](https://api-testnet.qore.host/qorechain/pqc/v1/evm_limits), [QoreChain EVM gas limits](https://docs.qorechain.io/developer-guide/evm-development/#gas-limits).
 
-The estimated ceiling is **69 intents** for the measured fee-bearing ring, with about 362K gas of headroom. Use **60–65 intents** as a planning range for similar batches and estimate gas for the exact calldata and current escrow state before submitting. Slot reuse, fee configuration, ledger hash collisions, and calldata byte composition affect actual consumption. These are Foundry-based estimates for Diana. Live deployment and transaction verification are tracked in [TODO.md](TODO.md).
+The estimated ceiling is **69 intents** for the measured fee-bearing ring, with about 362K gas of headroom. Use **60–65 intents** as a planning range for similar batches and estimate gas for the exact calldata and current escrow state before submitting. Slot reuse, fee configuration, ledger hash collisions, and calldata byte composition affect actual consumption. These are Foundry-based estimates for Diana. See [the live Diana results](#live-on-qorechain-diana-testnet) for the measured three-party ring.
 
 ## Development
 

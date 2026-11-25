@@ -11,13 +11,17 @@ import { connectWallet, type Session } from "./wallet";
 
 const env = import.meta.env;
 const localApi = env.VITE_LOCAL_SOLVER_URL || "http://127.0.0.1:8787";
+const dianaAssets: Asset[] = [
+  { symbol: "PLB", address: "0x51b21E24993802E47F26c7fff2A54B5D043De741", decimals: 6 },
+  { symbol: "PLC", address: "0x980D3fec579eFC005f882D30B5AC6cf34c1E0486", decimals: 6 },
+];
 const diana: Network = {
   rpc: env.VITE_DIANA_RPC_URL || "https://evm-testnet.qore.host",
   rest: env.VITE_DIANA_REST_URL || "https://api-testnet.qore.host",
   solver: env.VITE_DIANA_SOLVER_URL || "",
-  settlement: env.VITE_DIANA_SETTLEMENT ? getAddress(env.VITE_DIANA_SETTLEMENT) : undefined,
-  assets: [QOR, ...JSON.parse(env.VITE_DIANA_ASSETS || "[]") as Asset[]],
-  fromBlock: env.VITE_DIANA_FROM_BLOCK,
+  settlement: getAddress(env.VITE_DIANA_SETTLEMENT || "0x59f93023192F023F041a088612c7eBF6217de452"),
+  assets: [QOR, ...(env.VITE_DIANA_ASSETS ? JSON.parse(env.VITE_DIANA_ASSETS) as Asset[] : dianaAssets)],
+  fromBlock: env.VITE_DIANA_FROM_BLOCK || "10706787",
 };
 type Status = { settlement: string; chainId: number; poolDepth: number; dryRun: boolean; lastError?: string };
 const emptyState = { busy: false, message: "", error: false };
