@@ -2,14 +2,30 @@ import { createServer, type IncomingMessage } from "node:http";
 import { randomUUID } from "node:crypto";
 import { EVM_CHAIN_ID, verifyBatchIntent, type BatchIntent } from "@plinth/intent";
 import {
-  ALGORITHM_ML_DSA_87, ML_DSA_87_PUBLIC_KEY_LENGTH, ML_DSA_87_SIGNATURE_LENGTH, type MessageSignature,
+  ALGORITHM_ML_DSA_87,
+  ML_DSA_87_PUBLIC_KEY_LENGTH,
+  ML_DSA_87_SIGNATURE_LENGTH,
+  type MessageSignature,
 } from "@qorechain/qoresign";
-import { bytesToHex, getAddress, hexToBytes, isAddress, maxUint256, zeroAddress, type Address, type Hex } from "viem";
+import {
+  bytesToHex,
+  getAddress,
+  hexToBytes,
+  isAddress,
+  maxUint256,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem";
 import { WebSocket, WebSocketServer } from "ws";
 import { solveBatch, type SignedBatchIntent } from "./engine.js";
 
 type Payload = NonNullable<Awaited<ReturnType<typeof solveBatch>>>;
-type IntentEntry = SignedBatchIntent & { id: string; status: "open" | "matched" | "settled" | "expired"; batchId?: string };
+type IntentEntry = SignedBatchIntent & {
+  id: string;
+  status: "open" | "matched" | "settled" | "expired";
+  batchId?: string;
+};
 type BatchEntry = {
   id: string;
   intentIds: string[];
@@ -39,7 +55,12 @@ export interface SolverServerOptions {
 }
 
 class RequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 function invalid(message: string): never {
@@ -66,7 +87,8 @@ function address(value: unknown, field: string): Address {
 function base64(value: unknown, length: number): string {
   if (typeof value !== "string") invalid("Invalid signature bytes");
   const bytes = Buffer.from(value, "base64");
-  if (bytes.length !== length || bytes.toString("base64") !== value) invalid("Invalid signature bytes");
+  if (bytes.length !== length || bytes.toString("base64") !== value)
+    invalid("Invalid signature bytes");
   return value;
 }
 
@@ -96,8 +118,12 @@ function parseIntent(input: unknown) {
   const { signatureType, classical: rawClassical, pq: rawPq } = object(envelope);
   const classical = object(rawClassical);
   const pq = object(rawPq);
-  if (signatureType !== "ml-dsa-87-hybrid" || classical.keyType !== "eth_secp256k1"
-    || pq.algorithmId !== ALGORITHM_ML_DSA_87) invalid("Expected an ML-DSA-87 hybrid signature");
+  if (
+    signatureType !== "ml-dsa-87-hybrid" ||
+    classical.keyType !== "eth_secp256k1" ||
+    pq.algorithmId !== ALGORITHM_ML_DSA_87
+  )
+    invalid("Expected an ML-DSA-87 hybrid signature");
   const signature: MessageSignature = {
     signatureType,
     classical: {
@@ -105,15 +131,28 @@ function parseIntent(input: unknown) {
       publicKey: base64(classical.publicKey, 33),
       signature: base64(classical.signature, 64),
     },
-    pq: { algorithmId: pq.algorithmId, signature: base64(pq.signature, ML_DSA_87_SIGNATURE_LENGTH) },
+    pq: {
+      algorithmId: pq.algorithmId,
+      signature: base64(pq.signature, ML_DSA_87_SIGNATURE_LENGTH),
+    },
   };
   let publicKey: Uint8Array | undefined;
   if (pqPublicKey !== undefined) {
-    if (typeof pqPublicKey !== "string" || pqPublicKey.length !== 2 + ML_DSA_87_PUBLIC_KEY_LENGTH * 2
-      || !/^0x[\da-f]+$/i.test(pqPublicKey) || !pqPublicKey.startsWith("0x")) invalid("Invalid pqPublicKey");
+    if (
+      typeof pqPublicKey !== "string" ||
+      pqPublicKey.length !== 2 + ML_DSA_87_PUBLIC_KEY_LENGTH * 2 ||
+      !/^0x[\da-f]+$/i.test(pqPublicKey) ||
+      !pqPublicKey.startsWith("0x")
+    )
+      invalid("Invalid pqPublicKey");
     publicKey = hexToBytes(pqPublicKey as Hex);
   }
-  return { intent, signature, publicKey, pqSignature: bytesToHex(Buffer.from(signature.pq!.signature, "base64")) };
+  return {
+    intent,
+    signature,
+    publicKey,
+    pqSignature: bytesToHex(Buffer.from(signature.pq!.signature, "base64")),
+  };
 }
 
 async function readJson(request: IncomingMessage): Promise<unknown> {
@@ -128,17 +167,22 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
     }
     chunks.push(chunk);
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
-  catch { invalid("Invalid JSON"); }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    invalid("Invalid JSON");
+  }
 }
 
-const json = (value: unknown) => JSON.stringify(value, (_, item) => typeof item === "bigint" ? item.toString() : item);
+const json = (value: unknown) =>
+  JSON.stringify(value, (_, item) => (typeof item === "bigint" ? item.toString() : item));
 const intentId = ({ order }: BatchIntent) => `${order.trader.toLowerCase()}-${order.nonce}`;
 
 export function createSolverServer(options: SolverServerOptions) {
   const settlement = address(options.settlement, "settlement");
   const solver = address(options.solver, "solver");
-  if (settlement === zeroAddress || solver === zeroAddress) invalid("Expected nonzero settlement and solver addresses");
+  if (settlement === zeroAddress || solver === zeroAddress)
+    invalid("Expected nonzero settlement and solver addresses");
   const now = options.now ?? (() => BigInt(Math.floor(Date.now() / 1000)));
   const started = Date.now();
   const intents = new Map<string, IntentEntry>();
@@ -175,9 +219,14 @@ export function createSolverServer(options: SolverServerOptions) {
     };
     check();
     const key = options.keyResolver ? await options.keyResolver(order.trader) : publicKey;
-    if (!key || (publicKey && !Buffer.from(key).equals(publicKey))
-      || !verifyBatchIntent(intent, signature, key)) invalid("Invalid signature or unregistered PQ key");
-    if (await options.nonceUsed?.(order.trader, order.nonce)) throw new RequestError(409, "Trader nonce already used");
+    if (
+      !key ||
+      (publicKey && !Buffer.from(key).equals(publicKey)) ||
+      !verifyBatchIntent(intent, signature, key)
+    )
+      invalid("Invalid signature or unregistered PQ key");
+    if (await options.nonceUsed?.(order.trader, order.nonce))
+      throw new RequestError(409, "Trader nonce already used");
     check();
     const entry: IntentEntry = { id, intent, signature: pqSignature, status: "open" };
     intents.set(id, entry);
@@ -186,10 +235,15 @@ export function createSolverServer(options: SolverServerOptions) {
   }
 
   function validateDomain({ order }: BatchIntent) {
-    if (order.chainId !== EVM_CHAIN_ID || order.settlement !== settlement) invalid("Incorrect intent domain");
-    if (order.trader === zeroAddress || order.sellToken === order.buyToken
-      || !order.sellAmount || !order.minBuyAmount) invalid("Invalid trader, assets, or quantities");
-
+    if (order.chainId !== EVM_CHAIN_ID || order.settlement !== settlement)
+      invalid("Incorrect intent domain");
+    if (
+      order.trader === zeroAddress ||
+      order.sellToken === order.buyToken ||
+      !order.sellAmount ||
+      !order.minBuyAmount
+    )
+      invalid("Invalid trader, assets, or quantities");
   }
 
   const openIntents = () => [...intents.values()].filter((entry) => entry.status === "open");
@@ -204,21 +258,38 @@ export function createSolverServer(options: SolverServerOptions) {
 
   async function estimateSnapshot(active: SignedBatchIntent[]) {
     if (active.length < 2) return null;
-    const escrowBalance = options.escrowSnapshot ? await options.escrowSnapshot() : options.escrowBalance;
+    const escrowBalance = options.escrowSnapshot
+      ? await options.escrowSnapshot()
+      : options.escrowBalance;
     const balances = new Map<string, Promise<bigint>>();
-    for (const { intent: { order } } of active) {
+    for (const {
+      intent: { order },
+    } of active) {
       for (const token of [order.sellToken, order.buyToken]) {
         const key = order.trader.toLowerCase() + token.toLowerCase();
-        if (!balances.has(key)) balances.set(key, Promise.resolve(escrowBalance(order.trader, token)));
+        if (!balances.has(key))
+          balances.set(key, Promise.resolve(escrowBalance(order.trader, token)));
       }
     }
-    const snapshot = new Map(await Promise.all([...balances].map(async ([key, balance]) => [key, await balance] as const)));
-    const candidates = options.nonceUsed ? (await Promise.all(active.map(async (entry) => {
-      const { trader, nonce } = entry.intent.order;
-      return await options.nonceUsed!(trader, nonce) ? null : entry;
-    }))).filter((entry) => entry !== null) : active;
+    const snapshot = new Map(
+      await Promise.all([...balances].map(async ([key, balance]) => [key, await balance] as const)),
+    );
+    const candidates = options.nonceUsed
+      ? (
+          await Promise.all(
+            active.map(async (entry) => {
+              const { trader, nonce } = entry.intent.order;
+              return (await options.nonceUsed!(trader, nonce)) ? null : entry;
+            }),
+          )
+        ).filter((entry) => entry !== null)
+      : active;
     return solveBatch(candidates, {
-      solver, settlement, timestamp: now(), maxIntents: options.maxIntents, collectFees: options.collectFees,
+      solver,
+      settlement,
+      timestamp: now(),
+      maxIntents: options.maxIntents,
+      collectFees: options.collectFees,
       escrowBalance: (trader, token) => snapshot.get(trader + token) ?? 0n,
     });
   }
@@ -266,10 +337,14 @@ export function createSolverServer(options: SolverServerOptions) {
   }
 
   function solve() {
-    return solving ??= build().catch((error) => {
-      lastError = error instanceof Error ? error.message : String(error);
-      throw error;
-    }).finally(() => { solving = undefined; });
+    return (solving ??= build()
+      .catch((error) => {
+        lastError = error instanceof Error ? error.message : String(error);
+        throw error;
+      })
+      .finally(() => {
+        solving = undefined;
+      }));
   }
 
   let quoting = false;
@@ -295,7 +370,10 @@ export function createSolverServer(options: SolverServerOptions) {
     response.setHeader("Access-Control-Allow-Origin", "*");
     response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     response.setHeader("Access-Control-Allow-Headers", "Content-Type");
-    if (request.method === "OPTIONS") { response.writeHead(204).end(); return; }
+    if (request.method === "OPTIONS") {
+      response.writeHead(204).end();
+      return;
+    }
     const reply = (status: number, body: unknown) => {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(json(body));
@@ -321,8 +399,15 @@ export function createSolverServer(options: SolverServerOptions) {
           for (const { status } of intents.values()) pool[status]++;
           for (const { status } of batches.values()) batchStats[status]++;
           return reply(200, {
-            solver, settlement, chainId: Number(EVM_CHAIN_ID), uptimeSeconds: (Date.now() - started) / 1000,
-            poolDepth: pool.open, pool, batchStats, lastError, dryRun: !options.submitter,
+            solver,
+            settlement,
+            chainId: Number(EVM_CHAIN_ID),
+            uptimeSeconds: (Date.now() - started) / 1000,
+            poolDepth: pool.open,
+            pool,
+            batchStats,
+            lastError,
+            dryRun: !options.submitter,
           });
         }
         const match = /^\/(intents|batches)\/([^/]+)$/.exec(path);
@@ -339,11 +424,21 @@ export function createSolverServer(options: SolverServerOptions) {
     }
   });
   server.on("upgrade", (request, socket, head) => {
-    if (request.url !== "/ws") { socket.destroy(); return; }
-    ws.handleUpgrade(request, socket, head, (client) => client.on("error", () => client.terminate()));
+    if (request.url !== "/ws") {
+      socket.destroy();
+      return;
+    }
+    ws.handleUpgrade(request, socket, head, (client) =>
+      client.on("error", () => client.terminate()),
+    );
   });
   const interval = options.intervalMs ?? 5_000;
-  const timer = interval > 0 ? setInterval(() => { void solve().catch(() => {}); }, interval).unref() : undefined;
+  const timer =
+    interval > 0
+      ? setInterval(() => {
+          void solve().catch(() => {});
+        }, interval).unref()
+      : undefined;
   return {
     server,
     solve,
@@ -351,10 +446,12 @@ export function createSolverServer(options: SolverServerOptions) {
       clearInterval(timer);
       for (const client of ws.clients) client.terminate();
       ws.close();
-      return new Promise<void>((resolve, reject) => server.close((error) => {
-        if (error && server.listening) reject(error);
-        else resolve();
-      }));
+      return new Promise<void>((resolve, reject) =>
+        server.close((error) => {
+          if (error && server.listening) reject(error);
+          else resolve();
+        }),
+      );
     },
   };
 }

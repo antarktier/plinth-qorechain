@@ -40,27 +40,58 @@ export const batchAbi = parseAbi([
 ]);
 
 const intentFields = [
-  { type: "address" }, { type: "address" }, { type: "address" },
-  { type: "uint256" }, { type: "uint256" }, { type: "uint64" }, { type: "uint64" },
-  { type: "address" }, { type: "uint256" },
+  { type: "address" },
+  { type: "address" },
+  { type: "address" },
+  { type: "uint256" },
+  { type: "uint256" },
+  { type: "uint64" },
+  { type: "uint64" },
+  { type: "address" },
+  { type: "uint256" },
 ] as const;
 
 function intentValues(intent: Intent) {
-  const { trader, sellToken, buyToken, sellAmount, minBuyAmount, deadline, nonce, settlement, chainId } = intent;
-  return [trader, sellToken, buyToken, sellAmount, minBuyAmount, deadline, nonce, settlement, chainId] as const;
+  const {
+    trader,
+    sellToken,
+    buyToken,
+    sellAmount,
+    minBuyAmount,
+    deadline,
+    nonce,
+    settlement,
+    chainId,
+  } = intent;
+  return [
+    trader,
+    sellToken,
+    buyToken,
+    sellAmount,
+    minBuyAmount,
+    deadline,
+    nonce,
+    settlement,
+    chainId,
+  ] as const;
 }
 
 export function encodeIntent(intent: Intent): Uint8Array {
-  return hexToBytes(encodeAbiParameters(
-    [{ type: "string" }, ...intentFields], [INTENT_TYPE_TAG, ...intentValues(intent)],
-  ));
+  return hexToBytes(
+    encodeAbiParameters(
+      [{ type: "string" }, ...intentFields],
+      [INTENT_TYPE_TAG, ...intentValues(intent)],
+    ),
+  );
 }
 
 export function encodeBatchIntent(intent: BatchIntent): Uint8Array {
-  return hexToBytes(encodeAbiParameters(
-    [{ type: "string" }, ...intentFields, { type: "uint256" }],
-    [BATCH_INTENT_TYPE_TAG, ...intentValues(intent.order), intent.maxSolverFee],
-  ));
+  return hexToBytes(
+    encodeAbiParameters(
+      [{ type: "string" }, ...intentFields, { type: "uint256" }],
+      [BATCH_INTENT_TYPE_TAG, ...intentValues(intent.order), intent.maxSolverFee],
+    ),
+  );
 }
 
 export function batchIntentMessageBytes(intent: BatchIntent): Uint8Array {
@@ -104,12 +135,20 @@ function signEncodedIntent(
 }
 
 /** Pass the trader's registered ML-DSA-87 public key from a trusted source. */
-export function verifyIntent(intent: Intent, signature: MessageSignature, pqPublicKey: Uint8Array): boolean {
+export function verifyIntent(
+  intent: Intent,
+  signature: MessageSignature,
+  pqPublicKey: Uint8Array,
+): boolean {
   return verifyEncodedIntent(intent, () => encodeIntent(intent), signature, pqPublicKey);
 }
 
 /** Pass the trader's registered ML-DSA-87 public key from a trusted source. */
-export function verifyBatchIntent(intent: BatchIntent, signature: MessageSignature, pqPublicKey: Uint8Array): boolean {
+export function verifyBatchIntent(
+  intent: BatchIntent,
+  signature: MessageSignature,
+  pqPublicKey: Uint8Array,
+): boolean {
   return verifyEncodedIntent(intent.order, () => encodeBatchIntent(intent), signature, pqPublicKey);
 }
 
@@ -119,7 +158,8 @@ function verifyEncodedIntent(
   signature: MessageSignature,
   pqPublicKey: Uint8Array,
 ): boolean {
-  if (intent.chainId !== EVM_CHAIN_ID || signature.signatureType !== "ml-dsa-87-hybrid") return false;
+  if (intent.chainId !== EVM_CHAIN_ID || signature.signatureType !== "ml-dsa-87-hybrid")
+    return false;
   try {
     verifyMessage({
       chainId: NATIVE_CHAIN_ID,

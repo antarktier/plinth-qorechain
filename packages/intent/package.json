@@ -6,8 +6,8 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
-    "test": "tsc --noEmit && vitest run",
-    "fixture": "tsx test/generate-fixture.ts"
+    "test": "vp -C ../.. test run --project intent",
+    "fixture": "bun test/generate-fixture.ts"
   },
   "dependencies": {
     "@qorechain/pqc": "0.2.3",
@@ -16,8 +16,6 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "tsx": "^4.0.0",
-    "typescript": "^5.9.0",
-    "vitest": "^4.0.0"
+    "typescript": "^5.9.0"
   }
 }

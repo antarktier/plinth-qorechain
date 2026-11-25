@@ -34,8 +34,8 @@ Each member of `signedOrders` has the shape `{ intent: { order, maxSolverFee }, 
 ## Test and regenerate the fixture
 
 ```sh
-pnpm --filter @plinth/solver test
-pnpm --filter @plinth/solver fixture
+bun --filter @plinth/solver test
+bun --filter @plinth/solver fixture
 forge test --match-contract SettlementBatchFixtureTest
 ```
 
@@ -46,7 +46,7 @@ The fixture generator signs a three-asset ring with deterministic test keys, run
 ```sh
 SOLVER_SETTLEMENT=0x000000000000000000000000000000000000aaa0 \
 SOLVER_ADDRESS=0x000000000000000000000000000000000000aaa1 \
-SOLVER_DRY_RUN_BALANCE=1000000 pnpm --filter @plinth/solver serve
+SOLVER_DRY_RUN_BALANCE=1000000 bun --filter @plinth/solver serve
 ```
 
 The CLI binds to `127.0.0.1:8787` by default. Set `HOST` and `PORT` to change the listener. The offline dry run uses `SOLVER_DRY_RUN_BALANCE` raw units per escrow slot (default zero) and requires each intent to include its PQ public key. With `SOLVER_RPC_URL`, the CLI checks Diana chain ID 9800 and reads escrow balances and nonces from Settlement. It looks up each trader’s registered ML-DSA-87 key through `SOLVER_REST_URL` (defaults to the public Diana REST endpoint when RPC is set). The chain key must have proof of possession. If the request also supplies a key, the two must agree.
@@ -57,15 +57,15 @@ For live submission, also set `SOLVER_KEY_FILE` to an owner-readable file under 
 
 Use a JSON body of the form `{ intent: { order, maxSolverFee }, signature, pqPublicKey? }` for `POST /intents`. Pass the `MessageSignature` object returned by `signBatchIntent` as `signature`, preserving its base64 fields. Encode every integer in the intent as a decimal string, including `chainId: "9800"` and the Unix-seconds `deadline`. Encode the optional ML-DSA-87 public key as 0x-prefixed hex. Addresses may be lowercase or checksummed. The response contains the pool ID, normalized intent, raw ML-DSA-87 signature as hex, and status.
 
-| Endpoint | Result |
-| --- | --- |
-| `POST /intents` | `201` on acceptance, `400` for malformed, expired, wrong-domain, or invalid signatures, and `409` for duplicate or consumed nonces |
-| `POST /quote` | Estimate a draft against open orders and current escrow. Send unsigned `{ order, maxSolverFee }` and receive `{ fill: { sellAmount, buyAmount, solverFee } }` or `{ fill: null }`. |
-| `GET /intents`, `GET /intents/:id` | Pool entries with `open`, `matched`, `settled`, or `expired` status |
-| `POST /solve` | Build and optionally submit a batch immediately. Returns the batch or JSON `null` if no fill is feasible |
-| `GET /batches`, `GET /batches/:id` | Batch status, intent IDs, `payload.args`, `payload.data`, and any transaction hash, receipt, or failure |
-| `GET /status` | Open pool depth, counts by intent and batch status, solver and Settlement addresses, chain ID, uptime, dry-run flag, and last error |
-| `WS /ws` | JSON messages of the form `{ type, data }` for `intent.accepted`, `intent.expired`, `batch.built`, `batch.submitted`, `batch.settled`, and `batch.failed` |
+| Endpoint                           | Result                                                                                                                                                                             |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /intents`                    | `201` on acceptance, `400` for malformed, expired, wrong-domain, or invalid signatures, and `409` for duplicate or consumed nonces                                                 |
+| `POST /quote`                      | Estimate a draft against open orders and current escrow. Send unsigned `{ order, maxSolverFee }` and receive `{ fill: { sellAmount, buyAmount, solverFee } }` or `{ fill: null }`. |
+| `GET /intents`, `GET /intents/:id` | Pool entries with `open`, `matched`, `settled`, or `expired` status                                                                                                                |
+| `POST /solve`                      | Build and optionally submit a batch immediately. Returns the batch or JSON `null` if no fill is feasible                                                                           |
+| `GET /batches`, `GET /batches/:id` | Batch status, intent IDs, `payload.args`, `payload.data`, and any transaction hash, receipt, or failure                                                                            |
+| `GET /status`                      | Open pool depth, counts by intent and batch status, solver and Settlement addresses, chain ID, uptime, dry-run flag, and last error                                                |
+| `WS /ws`                           | JSON messages of the form `{ type, data }` for `intent.accepted`, `intent.expired`, `batch.built`, `batch.submitted`, `batch.settled`, and `batch.failed`                          |
 
 The HTTP API supports browser CORS preflight. Quotes do not reserve orders or submit transactions. Amounts and fees are returned in token base units.
 

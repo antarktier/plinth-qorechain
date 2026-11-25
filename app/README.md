@@ -6,7 +6,7 @@ The terminal uses graphite `#171717`, lime white `#F4F3EF`, concrete grey `#A3A3
 
 ## Local Devnet
 
-Run `pnpm install --frozen-lockfile` at the repository root. Start `pnpm devnet` and, in a second shell, run `pnpm --filter @plinth/app dev`. Open the URL printed by Vite. Wait for `LOCAL DEVNET READY` in the launcher or select Local Devnet and retry the connection.
+Run `bun install --frozen-lockfile` at the repository root. Start `bun devnet` and, in a second shell, run `bun --filter @plinth/app dev`. Open the URL printed by Vite. Wait for `LOCAL DEVNET READY` in the launcher or select Local Devnet and retry the connection.
 
 The launcher binds Anvil to `127.0.0.1:8545` and the HTTP/WS solver to `127.0.0.1:8787`. Use `ANVIL_PORT` and `PLINTH_SOLVER_PORT` to change ports, and set `VITE_LOCAL_SOLVER_URL` for Vite if the solver port changes. The browser reads the deployed addresses from the solver's `/config` endpoint. Restart the launcher to obtain fresh demo state.
 
@@ -21,14 +21,14 @@ The devnet uses public deterministic Anvil identities. Browser signing and solve
 
 Diana mode defaults to the [live Plinth deployment](../README.md#live-on-qorechain-diana-testnet). Set any of the following in `app/.env.local` before running or building the app. Keep values public because Vite exposes them to browsers.
 
-| Setting | Value |
-| --- | --- |
-| `VITE_DIANA_SETTLEMENT` | Settlement EVM address. Defaults to the live Plinth Settlement. |
-| `VITE_DIANA_SOLVER_URL` | Optional Plinth solver base URL with browser-accessible HTTP and WebSocket |
-| `VITE_DIANA_ASSETS` | JSON array of ERC-20 objects with `symbol`, `address`, and `decimals`. Defaults to PLB and PLC with six decimals each. |
-| `VITE_DIANA_FROM_BLOCK` | First block to scan for settlements. Defaults to `10706787`, which includes the live demo ring. |
-| `VITE_DIANA_RPC_URL` | Defaults to `https://evm-testnet.qore.host` |
-| `VITE_DIANA_REST_URL` | Defaults to `https://api-testnet.qore.host` |
+| Setting                 | Value                                                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `VITE_DIANA_SETTLEMENT` | Settlement EVM address. Defaults to the live Plinth Settlement.                                                        |
+| `VITE_DIANA_SOLVER_URL` | Optional Plinth solver base URL with browser-accessible HTTP and WebSocket                                             |
+| `VITE_DIANA_ASSETS`     | JSON array of ERC-20 objects with `symbol`, `address`, and `decimals`. Defaults to PLB and PLC with six decimals each. |
+| `VITE_DIANA_FROM_BLOCK` | First block to scan for settlements. Defaults to `10706787`, which includes the live demo ring.                        |
+| `VITE_DIANA_RPC_URL`    | Defaults to `https://evm-testnet.qore.host`                                                                            |
+| `VITE_DIANA_REST_URL`   | Defaults to `https://api-testnet.qore.host`                                                                            |
 
 Select **QoreChain Diana** and connect QoreX. A trader needs a registered, possession-proven ML-DSA-87 key and a live EVM authorization window for escrow transactions. The ticket passes the raw V2 payload to QoreX hybrid `signArbitrary`. EVM actions use QoreX's EIP-6963 provider or a compatible injected EVM wallet with the same account. Current QoreX store builds report hybrid message signing and EVM sends as unavailable. Interactive trading on Diana requires compatible wallet capabilities. [QoreX integration documentation](https://docs.qorechain.io/developer-tools/qorex-integrations/)
 
@@ -38,10 +38,11 @@ Run from the root.
 
 ```sh
 forge test
-pnpm test
-pnpm --filter @plinth/app build
-pnpm --filter @plinth/app exec playwright install chromium
-pnpm --filter @plinth/app test:e2e
+vp check --deny-warnings
+bun run test
+bun --filter @plinth/app build
+(cd app && bun x playwright install chromium)
+bun --filter @plinth/app test:e2e
 ```
 
 The browser test starts a fresh launcher and a Vite production preview with isolated ports. It checks real quote, signature, HTTP/WS, settlement, event, escrow and PQC flows and fails on browser console or page errors.

@@ -2,21 +2,27 @@
   "name": "plinth",
   "private": true,
   "license": "Apache-2.0",
-  "packageManager": "pnpm@10.34.6",
-  "engines": {
-    "node": ">=22"
-  },
+  "workspaces": [
+    "packages/*",
+    "solver",
+    "app"
+  ],
+  "type": "module",
   "scripts": {
-    "test": "pnpm diana:typecheck && tsx --test scripts/diana-argv.test.ts && pnpm -r test",
+    "test": "bun test scripts/diana-argv.test.ts && vp test run",
     "diana:typecheck": "tsc -p scripts",
-    "diana:accounts": "tsx scripts/diana.ts generate-accounts",
-    "diana:status": "tsx scripts/diana.ts check-balances",
-    "diana:register": "tsx scripts/diana.ts register-pqc",
-    "diana:fund": "tsx scripts/diana.ts fund",
-    "diana:windows": "tsx scripts/diana.ts open-windows",
-    "diana:deploy": "tsx scripts/diana.ts deploy",
-    "diana:demo": "tsx scripts/diana.ts live-ring-demo",
-    "devnet": "tsx scripts/local-devnet.ts"
+    "diana:accounts": "bun scripts/diana.ts generate-accounts",
+    "diana:status": "bun scripts/diana.ts check-balances",
+    "diana:register": "bun scripts/diana.ts register-pqc",
+    "diana:fund": "bun scripts/diana.ts fund",
+    "diana:windows": "bun scripts/diana.ts open-windows",
+    "diana:deploy": "bun scripts/diana.ts deploy",
+    "diana:demo": "bun scripts/diana.ts live-ring-demo",
+    "devnet": "bun scripts/local-devnet.ts",
+    "build": "vp -C app build",
+    "check": "vp check",
+    "lint": "vp lint",
+    "fmt": "vp fmt"
   },
   "dependencies": {
     "@plinth/intent": "workspace:*",
@@ -27,8 +33,11 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "tsx": "^4.23.15",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vite-plus": "1.8.0"
   },
-  "type": "module"
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  },
+  "packageManager": "bun@1.4.4"
 }

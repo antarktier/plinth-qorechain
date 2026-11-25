@@ -8,6 +8,12 @@ const fixture = {
   encoded: bytesToHex(encodeIntent(sampleIntent)),
   message: bytesToHex(intentMessageBytes(sampleIntent)),
 };
-const json = JSON.stringify(fixture, (_, value: unknown) =>
-  typeof value === "bigint" ? value.toString() : value, 2);
-writeFileSync(new URL("../../../contracts/test/fixtures/intent.json", import.meta.url), json + "\n");
+const json = JSON.stringify(
+  fixture,
+  (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+  2,
+);
+writeFileSync(
+  new URL("../../../contracts/test/fixtures/intent.json", import.meta.url),
+  json + "\n",
+);

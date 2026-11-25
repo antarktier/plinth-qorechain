@@ -1,7 +1,12 @@
 import { writeFileSync } from "node:fs";
 import { mldsa87 } from "@qorechain/pqc";
 import { classicalKeyFromPrivate } from "@qorechain/qoresign";
-import { batchIntentMessageBytes, EVM_CHAIN_ID, signBatchIntent, verifyBatchIntent } from "@plinth/intent";
+import {
+  batchIntentMessageBytes,
+  EVM_CHAIN_ID,
+  signBatchIntent,
+  verifyBatchIntent,
+} from "@plinth/intent";
 import { bytesToHex, hexToBytes, toHex, zeroAddress, type Address } from "viem";
 import { privateKeyToAddress } from "viem/accounts";
 import { solveBatch } from "../src/index.js";
@@ -9,7 +14,9 @@ import { solveBatch } from "../src/index.js";
 const settlement: Address = "0x000000000000000000000000000000000000aaa0";
 const solver = "0x000000000000000000000000000000000000aaa1";
 const assets: Address[] = [
-  zeroAddress, "0x000000000000000000000000000000000000aaa2", "0x000000000000000000000000000000000000aaa3",
+  zeroAddress,
+  "0x000000000000000000000000000000000000aaa2",
+  "0x000000000000000000000000000000000000aaa3",
 ];
 const deposits = [12n, 8n, 10n];
 const orders = deposits.map((_, index) => {
@@ -31,7 +38,8 @@ const orders = deposits.map((_, index) => {
     maxSolverFee: index === 1 ? 2n : 0n,
   };
   const envelope = signBatchIntent(intent, classical, pq);
-  if (!verifyBatchIntent(intent, envelope, pq.publicKey)) throw new Error("Invalid fixture signature");
+  if (!verifyBatchIntent(intent, envelope, pq.publicKey))
+    throw new Error("Invalid fixture signature");
   return {
     intent,
     signature: bytesToHex(Buffer.from(envelope.pq!.signature, "base64")),
@@ -41,17 +49,28 @@ const orders = deposits.map((_, index) => {
 });
 
 const batch = await solveBatch(orders, {
-  settlement, solver, timestamp: 100n, collectFees: true,
+  settlement,
+  solver,
+  timestamp: 100n,
+  collectFees: true,
   escrowBalance(account, token) {
-    const index = orders.findIndex(({ intent: { order } }) =>
-      order.trader.toLowerCase() === account && order.sellToken === token);
+    const index = orders.findIndex(
+      ({ intent: { order } }) =>
+        order.trader.toLowerCase() === account && order.sellToken === token,
+    );
     return deposits[index] ?? 0n;
   },
 });
-if (!batch || batch.args[0].length !== orders.length) throw new Error("Expected a three-order ring");
+if (!batch || batch.args[0].length !== orders.length)
+  throw new Error("Expected a three-order ring");
 const fixture = {
-  settlement, solver, data: batch.data,
+  settlement,
+  solver,
+  data: batch.data,
   publicKeys: orders.map(({ publicKey }) => publicKey),
   messages: orders.map(({ message }) => message),
 };
-writeFileSync(new URL("../../contracts/test/fixtures/batch.json", import.meta.url), JSON.stringify(fixture, null, 2) + "\n");
+writeFileSync(
+  new URL("../../contracts/test/fixtures/batch.json", import.meta.url),
+  JSON.stringify(fixture, null, 2) + "\n",
+);

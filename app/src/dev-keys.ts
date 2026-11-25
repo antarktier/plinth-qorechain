@@ -6,10 +6,19 @@ import { privateKeyToAccount } from "viem/accounts";
 export const devMnemonic = "test test test test test test test test test test test junk";
 
 export function devIdentity(index: number) {
-  const classical = deriveClassicalKey({ mnemonic: devMnemonic, type: "eth_secp256k1", path: `m/44'/60'/0'/0/${index}` });
+  const classical = deriveClassicalKey({
+    mnemonic: devMnemonic,
+    type: "eth_secp256k1",
+    path: `m/44'/60'/0'/0/${index}`,
+  });
   const account = privateKeyToAccount(bytesToHex(classical.privateKey));
   const bech32 = addressFromBytes(hexToBytes(account.address)).bech32;
-  return { account, bech32, classical, pq: deriveCanonicalPqKey({ mnemonic: devMnemonic, address: bech32 }) };
+  return {
+    account,
+    bech32,
+    classical,
+    pq: deriveCanonicalPqKey({ mnemonic: devMnemonic, address: bech32 }),
+  };
 }
 
 export function mockSignature(key: Hex, message: Hex) {

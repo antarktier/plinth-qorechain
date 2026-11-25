@@ -3,7 +3,9 @@ import { expect, test } from "@playwright/test";
 test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
   await page.goto("/");
   await expect(page.getByText("LOCAL DEVNET · ANVIL 9800")).toBeVisible();
   await expect(page.getByText("Streaming", { exact: true })).toBeVisible();
@@ -22,12 +24,16 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
   await expect(ticket.getByText("100 PLB", { exact: true })).toBeVisible();
   await ticket.getByRole("button", { name: "Sign & submit intent" }).click();
   await expect(ticket.getByRole("status")).toHaveText("Intent #1 accepted");
-  await expect(page.getByRole("region", { name: "Live activity" }).getByText("intent.accepted")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Live activity" }).getByText("intent.accepted"),
+  ).toBeVisible();
   const pool = page.getByRole("region", { name: "Intent pool" });
   await pool.getByRole("tab", { name: "open", exact: true }).click();
   await pool.getByRole("button", { name: "QOR / PLB" }).click();
   await verification.getByRole("button", { name: "Verify signature" }).click();
-  await expect(verification.getByRole("status")).toHaveText("ML-DSA-87 valid · Anvil mock accepted");
+  await expect(verification.getByRole("status")).toHaveText(
+    "ML-DSA-87 valid · Anvil mock accepted",
+  );
   await page.getByRole("button", { name: "Trigger Solve & Settle" }).click();
   await expect(page.getByText("Batch settled", { exact: true })).toBeVisible();
   await expect(page.getByText("3 on-chain fills")).toBeVisible();
@@ -51,8 +57,11 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
   await escrow.getByLabel("Amount", { exact: true }).fill("2");
   await escrow.getByRole("button", { name: "Deposit to escrow" }).click();
   await expect(escrow.getByTestId("escrow-QOR")).toHaveText("877");
-  await expect(page.getByRole("region", { name: "Live activity" }).getByText("batch.settled")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Live activity" }).getByText("batch.settled"),
+  ).toBeVisible();
   await pool.getByRole("tab", { name: "all", exact: true }).click();
-  if (process.env.PLINTH_E2E_SCREENSHOT) await page.screenshot({ path: process.env.PLINTH_E2E_SCREENSHOT, fullPage: true });
+  if (process.env.PLINTH_E2E_SCREENSHOT)
+    await page.screenshot({ path: process.env.PLINTH_E2E_SCREENSHOT, fullPage: true });
   expect(errors).toEqual([]);
 });

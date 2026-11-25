@@ -1,5 +1,13 @@
 import { batchAbi, EVM_CHAIN_ID, type BatchIntent } from "@plinth/intent";
-import { encodeFunctionData, isAddress, isHex, maxUint256, zeroAddress, type Address, type Hex } from "viem";
+import {
+  encodeFunctionData,
+  isAddress,
+  isHex,
+  maxUint256,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem";
 import { init, type Arith, type IntNum } from "z3-solver";
 
 export interface SignedBatchIntent {
@@ -36,16 +44,27 @@ let z3: ReturnType<typeof init> | undefined;
 
 function validCandidate({ intent, signature }: SignedBatchIntent, options: SolveOptions): boolean {
   const { order, maxSolverFee } = intent;
-  return [order.trader, order.sellToken, order.buyToken, order.settlement].every((address) => isAddress(address)) && order.trader !== zeroAddress
-    && order.sellToken.toLowerCase() !== order.buyToken.toLowerCase()
-    && order.settlement.toLowerCase() === options.settlement.toLowerCase()
-    && order.chainId === EVM_CHAIN_ID
-    && order.sellAmount > 0n && order.sellAmount <= maxUint256
-    && order.minBuyAmount > 0n && order.minBuyAmount <= maxUint256
-    && maxSolverFee >= 0n && maxSolverFee <= maxUint256
-    && order.deadline >= options.timestamp && order.deadline <= maxUint64
-    && order.nonce >= 0n && order.nonce <= maxUint64
-    && isHex(signature) && signature.length === 2 + 2 * 4627;
+  return (
+    [order.trader, order.sellToken, order.buyToken, order.settlement].every((address) =>
+      isAddress(address),
+    ) &&
+    order.trader !== zeroAddress &&
+    order.sellToken.toLowerCase() !== order.buyToken.toLowerCase() &&
+    order.settlement.toLowerCase() === options.settlement.toLowerCase() &&
+    order.chainId === EVM_CHAIN_ID &&
+    order.sellAmount > 0n &&
+    order.sellAmount <= maxUint256 &&
+    order.minBuyAmount > 0n &&
+    order.minBuyAmount <= maxUint256 &&
+    maxSolverFee >= 0n &&
+    maxSolverFee <= maxUint256 &&
+    order.deadline >= options.timestamp &&
+    order.deadline <= maxUint64 &&
+    order.nonce >= 0n &&
+    order.nonce <= maxUint64 &&
+    isHex(signature) &&
+    signature.length === 2 + 2 * 4627
+  );
 }
 
 /** Strip sources and sinks, leaving cycles and the paths that can connect them. */
@@ -92,20 +111,31 @@ function termsFor<K>(ledger: Map<K, Terms>, key: K): Terms {
 
 /** Solve over authenticated, unused orders and a common escrow snapshot. */
 export async function solveBatch(candidates: SignedBatchIntent[], options: SolveOptions) {
-  if (!isAddress(options.solver) || options.solver === zeroAddress || options.timestamp < 0n
-      || !isAddress(options.settlement) || options.settlement === zeroAddress) {
+  if (
+    !isAddress(options.solver) ||
+    options.solver === zeroAddress ||
+    options.timestamp < 0n ||
+    !isAddress(options.settlement) ||
+    options.settlement === zeroAddress
+  ) {
     throw new Error("Invalid settlement, solver, or timestamp");
   }
-  if (options.maxIntents !== undefined && (!Number.isSafeInteger(options.maxIntents) || options.maxIntents < 2)) {
+  if (
+    options.maxIntents !== undefined &&
+    (!Number.isSafeInteger(options.maxIntents) || options.maxIntents < 2)
+  ) {
     throw new Error("maxIntents must be an integer of at least two");
   }
-  const eligible = cycleCandidates(candidates.filter((candidate) => validCandidate(candidate, options)));
+  const eligible = cycleCandidates(
+    candidates.filter((candidate) => validCandidate(candidate, options)),
+  );
   if (eligible.length < 2) return null;
 
   const { Context } = await (z3 ??= init());
-  const { Optimize, Int, Real, If, ToReal, Sum } = new Context("main");
+  const context = new Context("main");
+  const { Optimize, Int, Real } = context;
   const optimizer = new Optimize();
-  const sum = (terms: Arith[]) => Sum(Int.val(0), ...terms);
+  const sum = (terms: Arith[]) => context.Sum(Int.val(0), ...terms);
   const tokens = new Map<string, Terms>();
   const accounts = new Map<string, Terms>();
   const nonces = new Map<string, Arith[]>();
@@ -118,7 +148,7 @@ export async function solveBatch(candidates: SignedBatchIntent[], options: Solve
     const sell = Int.const(`sell_${index}`);
     const buy = Int.const(`buy_${index}`);
     const fee = Int.const(`fee_${index}`);
-    const filled = If(sell.gt(0), Int.val(1), Int.val(0));
+    const filled = context.If(sell.gt(0), Int.val(1), Int.val(0));
     active.push(filled);
     const nonceKey = `${order.trader.toLowerCase()}/${order.nonce}`;
     const uses = nonces.get(nonceKey) ?? [];
@@ -136,9 +166,9 @@ export async function solveBatch(candidates: SignedBatchIntent[], options: Solve
     accountTerms(order.trader, order.buyToken).credits.push(buy);
     if (options.collectFees && maxSolverFee > 0n) {
       accountTerms(options.solver, order.buyToken).credits.push(fee);
-      fees.push(ToReal(fee).div(maxSolverFee));
+      fees.push(context.ToReal(fee).div(maxSolverFee));
     }
-    volume.push(ToReal(sell).div(order.sellAmount));
+    volume.push(context.ToReal(sell).div(order.sellAmount));
     return { sell, buy, fee };
   });
 
@@ -163,9 +193,11 @@ export async function solveBatch(candidates: SignedBatchIntent[], options: Solve
     return { account, token, delta };
   });
 
-  optimizer.maximize(Sum(Real.val(0), ...volume));
-  if (fees.length) optimizer.maximize(Sum(Real.val(0), ...fees));
-  optimizer.minimize(sum(transfers.map(({ delta }) => If(delta.eq(0), Int.val(0), Int.val(1)))));
+  optimizer.maximize(context.Sum(Real.val(0), ...volume));
+  if (fees.length) optimizer.maximize(context.Sum(Real.val(0), ...fees));
+  optimizer.minimize(
+    sum(transfers.map(({ delta }) => context.If(delta.eq(0), Int.val(0), Int.val(1)))),
+  );
 
   const result = await optimizer.check();
   if (result !== "sat") throw new Error(`Batch optimizer returned ${result}`);
@@ -182,9 +214,17 @@ export async function solveBatch(candidates: SignedBatchIntent[], options: Solve
     fills.push({ sellAmount, buyAmount: value(buy), solverFee: value(fee) });
   });
   if (!intents.length) return null;
-  const netTransfers: NetTransfer[] = transfers.map(({ account, token, delta }) => ({
-    account, token, amount: value(delta),
-  })).filter(({ amount }) => amount !== 0n);
+  const netTransfers: NetTransfer[] = transfers
+    .map(({ account, token, delta }) => ({
+      account,
+      token,
+      amount: value(delta),
+    }))
+    .filter(({ amount }) => amount !== 0n);
   const args = [intents, signatures, fills] as const;
-  return { args, netTransfers, data: encodeFunctionData({ abi: batchAbi, functionName: "settleBatch", args }) };
+  return {
+    args,
+    netTransfers,
+    data: encodeFunctionData({ abi: batchAbi, functionName: "settleBatch", args }),
+  };
 }

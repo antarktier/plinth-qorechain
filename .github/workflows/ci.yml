@@ -10,15 +10,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
       - uses: foundry-rs/foundry-toolchain@v1
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - run: bun install --frozen-lockfile
+      - run: bun x vp check --deny-warnings
+      - run: bun x vp test run
+      - run: bun test scripts/diana-argv.test.ts
       - run: forge test
-      - run: pnpm --filter @plinth/app build
-      - run: pnpm --filter @plinth/app exec playwright install --with-deps chromium
-      - run: pnpm --filter @plinth/app test:e2e
+      - run: bun run build
+      - run: bun x playwright install --with-deps chromium
+        working-directory: app
+      - run: bun --filter @plinth/app test:e2e
