@@ -115,6 +115,8 @@ Run `bun --filter @plinth/solver serve` with `SOLVER_SETTLEMENT` and `SOLVER_ADD
 
 ## Trading terminal
 
+See the [terminal design](DESIGN.md) for layout, tokens, and accessibility decisions.
+
 Run the protocol and terminal in separate shells from the repository root.
 
 ```sh
@@ -126,9 +128,9 @@ bun devnet
 bun --filter @plinth/app dev
 ```
 
-Open Vite's local URL. The terminal detects the loopback solver and labels the session **LOCAL DEVNET · ANVIL 9800**. Connect Dev trader A, suggest an unused nonce, sell 100 QOR for a minimum of 100 PLB, and preview the quote. Sign and submit, then trigger settlement. The seeded PLB → PLC and PLC → QOR orders complete the ring. The terminal also shows a pre-settled example, live escrow changes, chain events, and key and signature inspection.
+Open Vite's local URL. The terminal detects the loopback solver and labels the session **Local Devnet** with **Anvil · Chain 9800**. Connect Dev trader A and fill an unused nonce. Enter a sell amount of 100 QOR and a minimum buy of 100 PLB to see the quote. Select **Sign and submit order**, then **Solve and settle batch** and confirm. The seeded PLB → PLC and PLC → QOR orders complete the ring. The terminal also shows a pre-settled example, live escrow changes, chain events, and key and signature inspection.
 
-The three-pane layout uses graphite, lime white, concrete grey, and cobalt. Inter carries the interface and IBM Plex Mono aligns addresses, amounts, and timestamps. The settlement diagram traces debits and credits alongside a token conservation table.
+The settlement diagram traces debits and credits alongside a token conservation table.
 
 See the [terminal README](app/README.md) for Diana configuration, the Anvil verification model, and browser testing.
 
@@ -152,7 +154,7 @@ The estimated ceiling is **69 intents** for the measured fee-bearing ring, with 
 
 ## Development
 
-Install Foundry, Node.js 22.18 or a newer LTS supported by Vite+, and the bun version in `package.json`. Run from the repository root.
+Install Foundry, Node.js 22.18 or a newer LTS supported by Vite+, and the Bun version in `package.json`. Run from the repository root.
 
 ```sh
 bun install --frozen-lockfile
