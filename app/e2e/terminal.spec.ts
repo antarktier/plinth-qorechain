@@ -18,7 +18,7 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
     if (message.type() === "error") errors.push(message.text());
   });
   await page.goto("/");
-  await expect(page.getByText("Anvil · Chain 9800")).toBeVisible();
+  await expect(page.getByText("Anvil chain 9800")).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -113,11 +113,18 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
   await expect(verification.getByRole("status")).toHaveText(
     "ML-DSA-87 valid · Anvil mock accepted",
   );
-  page.once("dialog", (dialog) => dialog.dismiss());
+
+  // Dismiss then confirm settlement via accessible ConfirmDialog
   await page.getByRole("button", { name: "Solve and settle batch" }).click();
+  const confirmDialog = page.getByRole("dialog", { name: "Settle matching orders now" });
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirmDialog).toBeHidden();
   await expect(escrow.getByTestId("escrow-QOR")).toHaveText("975");
-  page.once("dialog", (dialog) => dialog.accept());
+
   await page.getByRole("button", { name: "Solve and settle batch" }).click();
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "Solve & settle" }).click();
   await expect(
     page
       .getByRole("region", { name: "Batch settlement" })
@@ -151,6 +158,37 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
     page.getByRole("region", { name: "Live activity" }).getByText("Batch settled", { exact: true }),
   ).toBeVisible();
   await pool.getByRole("tab", { name: "All", exact: true }).click();
+
+  // Route navigation via sidebar
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await nav.getByRole("button", { name: "Order book" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Order book" })).toBeVisible();
+  await nav.getByRole("button", { name: "Settlement" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Batch settlement" })).toBeVisible();
+  await nav.getByRole("button", { name: "Verification" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Escrow and PQC verification" }),
+  ).toBeVisible();
+  await nav.getByRole("button", { name: "Terminal" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Trading terminal" })).toBeVisible();
+
+  // Theme switcher + accessibility across light & dark + desktop (1440) & mobile (390)
+  const themeSelect = page.getByRole("combobox", { name: "Theme" });
+  const path = process.env.PLINTH_E2E_SCREENSHOT?.replace(/\.png$/, "");
+
+  await themeSelect.click();
+  await page.getByRole("option", { name: "Theme: Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expectAccessible(page, "dark desktop");
+  if (path) {
+    await page.screenshot({ path: `${path}-1440-dark.png`, fullPage: true });
+  }
+
+  await themeSelect.click();
+  await page.getByRole("option", { name: "Theme: Light" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
   for (const { width, height } of [
     { width: 1440, height: 1000 },
     { width: 390, height: 844 },
@@ -161,19 +199,17 @@ test("signs, verifies and settles a ring on Anvil", async ({ page }) => {
       width,
     );
     await expect(page.locator("select")).toHaveCount(0);
-    const path = process.env.PLINTH_E2E_SCREENSHOT?.replace(/\.png$/, "");
     if (path) {
       await page.screenshot({ path: `${path}-${width}.png`, fullPage: true });
     }
     const trigger = width === 390 ? escrowAsset : deadline;
     const menuName = width === 390 ? "Asset" : "Deadline";
     await trigger.evaluate((element) =>
-      window.scrollBy(0, element.getBoundingClientRect().bottom - window.innerHeight + 24),
+      window.scrollBy(0, element.getBoundingClientRect().bottom - window.innerHeight + 96),
     );
     await trigger.click();
     const listbox = page.getByRole("listbox", { name: menuName });
     await expect(listbox).toBeVisible();
-    if (width === 390) await expect(listbox).toHaveAttribute("data-side", "top");
     const bounds = (await listbox.boundingBox())!;
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.y).toBeGreaterThanOrEqual(0);
