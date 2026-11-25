@@ -1,8 +1,8 @@
 # Plinth roadmap
 
-1. **Single-fill settlement.** Implement `Settlement.sol` with signature, chain, settlement address, deadline, nonce, and minimum buy amount checks.
-2. **Escrow.** Implement deposit and withdrawal. Test with QOR and fUSD.
-3. **Bilateral atomic settlement.** Settle two compatible intents in one transaction.
+1. **Single-fill settlement.** Complete. `Settlement.sol` validates signatures, chain ID, settlement address, deadline, nonce, quantities, and minimum buy amount.
+2. **Escrow.** Complete. Implemented deposits and withdrawals with Foundry coverage for native QOR and a mock fUSD ERC-20.
+3. **Bilateral atomic settlement.** Complete. Two compatible intents settle atomically with per-token escrow conservation.
 4. **Multilateral batches.** Compute net obligations off-chain and check per-token conservation on-chain before atomic execution.
 5. **Permissionless solver submission.** Allow any solver to submit a valid batch.
 6. **Live Diana deployment.** Deploy to `qorechain-diana` using a scoped EVM window and exercise the live precompiles with a registered key.
