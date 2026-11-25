@@ -227,7 +227,7 @@ it("filters the pool and renders confirmed ring conservation", () => {
     />,
   );
   expect(screen.getByRole("button", { name: /Inspect QOR \/ PLB order/ })).toBeTruthy();
-  fireEvent.change(screen.getByRole("textbox", { name: "Trader address" }), {
+  fireEvent.change(screen.getByRole("searchbox", { name: "Trader address" }), {
     target: { value: "missing" },
   });
   expect(screen.getByText("No orders match these filters.")).toBeTruthy();
@@ -311,4 +311,64 @@ it("shows setup prompts without empty grids, signing controls, or verification p
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
+});
+
+import { AppShell, ConfirmDialog, SegmentedTabs } from "./components";
+
+describe("shared kit controls", () => {
+  it("navigates segmented tabs with Arrow, Home, and End keys", () => {
+    const onChange = vi.fn();
+    render(
+      <SegmentedTabs
+        label="Order status"
+        value="all"
+        onChange={onChange}
+        options={[
+          { value: "all", label: "All" },
+          { value: "open", label: "Open" },
+          { value: "settled", label: "Settled" },
+        ]}
+      />,
+    );
+    const allTab = screen.getByRole("tab", { name: "All" });
+    allTab.focus();
+    fireEvent.keyDown(allTab, { key: "ArrowRight" });
+    expect(onChange).toHaveBeenCalledWith("open");
+    fireEvent.keyDown(allTab, { key: "End" });
+    expect(onChange).toHaveBeenCalledWith("settled");
+    fireEvent.keyDown(allTab, { key: "Home" });
+    expect(onChange).toHaveBeenCalledWith("all");
+  });
+
+  it("wires ConfirmDialog actions and AppShell Alt+digit shortcuts", () => {
+    const onNavigate = vi.fn();
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <AppShell
+        brandName="Plinth"
+        nav={[
+          { id: "/", label: "Terminal", icon: null },
+          { id: "/orders", label: "Order book", icon: null },
+        ]}
+        active="/"
+        onNavigate={onNavigate}
+      >
+        <ConfirmDialog
+          open
+          title="Confirm settlement"
+          description="Cannot be undone."
+          confirmLabel="Confirm"
+          onConfirm={onConfirm}
+          onCancel={onCancel}
+        />
+      </AppShell>,
+    );
+    fireEvent.keyDown(window, { key: "2", altKey: true });
+    expect(onNavigate).toHaveBeenCalledWith("/orders");
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
 });

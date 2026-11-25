@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import * as Tabs from "@radix-ui/react-tabs";
 import { batchIntentMessageBytes } from "@plinth/intent";
 import { addressFromBytes, pqVerify } from "@qorechain/qoresign";
 import { fetchEvmWindow, type EvmWindow } from "@qorechain/qoresign/network";
@@ -12,6 +11,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
+import { Button, Disclosure, SegmentedTabs, Select } from "./components";
 import { mockSignature } from "./dev-keys";
 import {
   hydrate,
@@ -23,7 +23,6 @@ import {
   type Network,
   type PoolIntent,
 } from "./protocol";
-import { Select } from "./Select";
 import { amount } from "./Ticket";
 import { Account, errorText, Pane, Tx, units } from "./ui";
 import type { Session } from "./wallet";
@@ -51,7 +50,7 @@ export function Escrow({
   const [rows, setRows] = useState<{ wallet: bigint; escrow?: bigint }[]>();
   const [readError, setReadError] = useState("");
   const [assetIndex, setAssetIndex] = useState(0);
-  const [operation, setOperation] = useState("deposit");
+  const [operation, setOperation] = useState<"deposit" | "withdraw">("deposit");
   const [value, setValue] = useState("");
   const [nonce, setNonce] = useState("0");
   const [nonceStatus, setNonceStatus] = useState("");
@@ -59,6 +58,7 @@ export function Escrow({
   const [tx, setTx] = useState<Hex>();
   const [error, setError] = useState("");
   const { assets, settlement } = network;
+
   useEffect(() => {
     if (!session) return;
     let active = true;
@@ -192,6 +192,7 @@ export function Escrow({
       setBusy(false);
     }
   }
+
   async function checkNonce() {
     try {
       if (!/^\d+$/.test(nonce) || BigInt(nonce) >= 1n << 64n)
@@ -203,39 +204,46 @@ export function Escrow({
       setNonceStatus(errorText(failure));
     }
   }
+
   return (
     <Pane title="Escrow balances" id="escrow">
-      {!session && <p className="empty">Connect a wallet to view balances and move assets.</p>}
+      {!session && <p className="pane-empty">Connect a wallet to view balances and move assets.</p>}
       {session && !settlement && (
-        <p className="empty">Configure the settlement contract to use escrow.</p>
+        <p className="pane-empty">Configure the settlement contract to use escrow.</p>
       )}
       {session && !rows && !readError && (
-        <p className="empty" role="status">
+        <p className="pane-empty" role="status">
           Reading balances…
         </p>
       )}
       {readError && (
-        <p role="alert" className="body feedback">
+        <p role="alert" className="pane-empty feedback error">
           {readError}
         </p>
       )}
       {rows && (
         <div className="table-scroll" role="region" aria-label="Scrollable balances" tabIndex={0}>
-          <table aria-label="Wallet and escrow balances">
+          <table className="data-table" aria-label="Wallet and escrow balances">
             <thead>
               <tr>
                 <th scope="col">Asset</th>
-                <th scope="col">Wallet</th>
-                {settlement && <th scope="col">Escrow</th>}
+                <th scope="col" className="num">
+                  Wallet
+                </th>
+                {settlement && (
+                  <th scope="col" className="num">
+                    Escrow
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
               {assets.map((asset, index) => (
                 <tr key={asset.address}>
                   <th scope="row">{asset.symbol}</th>
-                  <td>{units(rows[index].wallet, asset)}</td>
+                  <td className="num">{units(rows[index].wallet, asset)}</td>
                   {rows[index].escrow !== undefined && (
-                    <td data-testid={`escrow-${asset.symbol}`}>
+                    <td className="num" data-testid={`escrow-${asset.symbol}`}>
                       {units(rows[index].escrow, asset)}
                     </td>
                   )}
@@ -246,79 +254,89 @@ export function Escrow({
         </div>
       )}
       {session && settlement && (
-        <>
-          <Tabs.Root
+        <div className="pane-body" style={{ borderTop: "1px solid var(--line)" }}>
+          <SegmentedTabs<"deposit" | "withdraw">
+            label="Escrow operation"
             value={operation}
-            onValueChange={(next) => {
+            disabled={busy}
+            onChange={(next) => {
               setOperation(next);
               setValue("");
               setError("");
               setTx(undefined);
             }}
-          >
-            <Tabs.List aria-label="Escrow operation" className="pool-tabs">
-              <Tabs.Trigger value="deposit" disabled={busy}>
-                Deposit
-              </Tabs.Trigger>
-              <Tabs.Trigger value="withdraw" disabled={busy}>
-                Withdraw
-              </Tabs.Trigger>
-            </Tabs.List>
-            <Tabs.Content value={operation}>
-              <form className="body escrow-form" onSubmit={transact}>
-                <div className="two">
-                  <Select
-                    id="escrow-asset"
-                    label="Asset"
-                    value={assetIndex}
-                    onValueChange={setAssetIndex}
-                    options={assets.map(({ symbol }, value) => ({ value, label: symbol }))}
-                  />
-                  <label htmlFor="escrow-amount">
-                    Amount ({asset.symbol})
-                    <input
-                      id="escrow-amount"
-                      inputMode="decimal"
-                      value={value}
-                      aria-invalid={Boolean(amountError)}
-                      aria-describedby={amountError ? "escrow-amount-error" : undefined}
-                      onChange={(e) => setValue(e.target.value)}
-                    />
-                  </label>
-                </div>
-                {available !== undefined && (
-                  <p className="availability">
-                    Available {operation === "withdraw" ? "in escrow" : "in wallet"}:{" "}
-                    {units(available, asset)} {asset.symbol}
-                  </p>
-                )}
-                {amountError && (
-                  <p id="escrow-amount-error" className="feedback" role="alert">
-                    {amountError}
-                  </p>
-                )}
-                {busy && <p role="status">Waiting for transaction confirmation…</p>}
-                <button disabled={!value || Boolean(amountError) || busy}>
-                  {operation === "deposit" ? "Deposit to escrow" : "Withdraw from escrow"}
-                </button>
-                {error && (
-                  <p role="alert" className="feedback">
-                    {error}
-                  </p>
-                )}
-                {tx && (
-                  <p role="status">
-                    Confirmed <Tx hash={tx} local={local} />
-                  </p>
-                )}
-              </form>
-            </Tabs.Content>
-          </Tabs.Root>
-          <div className="body nonce-check">
-            <label htmlFor="chain-nonce">
+            options={[
+              { value: "deposit", label: "Deposit" },
+              { value: "withdraw", label: "Withdraw" },
+            ]}
+          />
+          <form className="section-stack" onSubmit={transact}>
+            <div className="field-grid-2">
+              <Select
+                id="escrow-asset"
+                label="Asset"
+                value={assetIndex}
+                onChange={setAssetIndex}
+                options={assets.map(({ symbol }, value) => ({ value, label: symbol }))}
+              />
+              <div className="field">
+                <label className="field-label" htmlFor="escrow-amount">
+                  Amount ({asset.symbol})
+                </label>
+                <input
+                  id="escrow-amount"
+                  className="input-control mono tabular"
+                  inputMode="decimal"
+                  value={value}
+                  aria-invalid={Boolean(amountError)}
+                  aria-describedby={amountError ? "escrow-amount-error" : undefined}
+                  onChange={(e) => setValue(e.target.value)}
+                />
+              </div>
+            </div>
+            {available !== undefined && (
+              <p className="field-hint">
+                Available {operation === "withdraw" ? "in escrow" : "in wallet"}:{" "}
+                {units(available, asset)} {asset.symbol}
+              </p>
+            )}
+            {amountError && (
+              <p id="escrow-amount-error" className="feedback error" role="alert">
+                {amountError}
+              </p>
+            )}
+            {busy && (
+              <p className="feedback" role="status">
+                Waiting for transaction confirmation…
+              </p>
+            )}
+            <Button
+              type="submit"
+              variant="secondary"
+              shape="control"
+              disabled={!value || Boolean(amountError) || busy}
+            >
+              {operation === "deposit" ? "Deposit to escrow" : "Withdraw from escrow"}
+            </Button>
+            {error && (
+              <p role="alert" className="feedback error">
+                {error}
+              </p>
+            )}
+            {tx && (
+              <p role="status" className="feedback success">
+                Confirmed <Tx hash={tx} local={local} />
+              </p>
+            )}
+          </form>
+          <div className="field" style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+            <label className="field-label" htmlFor="chain-nonce">
               On-chain nonce
+            </label>
+            <div className="action-row">
               <input
                 id="chain-nonce"
+                className="input-control input-grow mono tabular"
                 inputMode="numeric"
                 value={nonce}
                 onChange={(e) => {
@@ -326,13 +344,23 @@ export function Escrow({
                   setNonceStatus("");
                 }}
               />
-            </label>
-            <button disabled={!settlement || !session} onClick={() => void checkNonce()}>
-              Check nonce
-            </button>
-            {nonceStatus && <p role="status">{nonceStatus}</p>}
+              <Button
+                variant="secondary"
+                size="compact"
+                shape="control"
+                disabled={!settlement || !session}
+                onClick={() => void checkNonce()}
+              >
+                Check nonce
+              </Button>
+            </div>
+            {nonceStatus && (
+              <p className="feedback" role="status">
+                {nonceStatus}
+              </p>
+            )}
           </div>
-        </>
+        </div>
       )}
     </Pane>
   );
@@ -375,6 +403,7 @@ export function Verification({
       functionName: "pqcKeyStatus",
       args: [trader],
     });
+
   useEffect(() => {
     if (!account) return;
     let active = true;
@@ -404,6 +433,7 @@ export function Verification({
       active = false;
     };
   }, [client, account, local, network.rest, revision]);
+
   useEffect(() => {
     setResult("");
   }, [selected]);
@@ -446,30 +476,36 @@ export function Verification({
 
   return (
     <Pane title="PQC verification" id="verification">
-      <div className="body verification">
+      <div className="pane-body">
         {account ? (
           <Account address={account} local={local} />
         ) : (
           !intents.length && (
-            <p>Connect a wallet to check its PQC key, or inspect an order when one is available.</p>
+            <p className="feedback">
+              Connect a wallet to check its PQC key, or inspect an order when one is available.
+            </p>
           )
         )}
-        {account && !key && !keyError && <p role="status">Reading key status…</p>}
+        {account && !key && !keyError && (
+          <p className="feedback" role="status">
+            Reading key status…
+          </p>
+        )}
         {(key || window) && (
-          <dl className="readouts">
+          <dl>
             {key && (
               <>
-                <div>
+                <div className="kv-row">
                   <dt>Registered</dt>
                   <dd>{key[0] ? "Yes" : "No"}</dd>
                 </div>
                 {key[0] && (
                   <>
-                    <div>
+                    <div className="kv-row">
                       <dt>Algorithm</dt>
                       <dd>{key[1] === 1 ? "ML-DSA-87" : key[1]}</dd>
                     </div>
-                    <div>
+                    <div className="kv-row">
                       <dt>Possession proven</dt>
                       <dd>{key[3] ? "Yes" : "No"}</dd>
                     </div>
@@ -477,14 +513,14 @@ export function Verification({
                 )}
                 {size(key[2]) > 0 && (
                   <>
-                    <div>
+                    <div className="kv-row">
                       <dt>Public key length</dt>
                       <dd>{new Intl.NumberFormat("en").format(size(key[2]))} B</dd>
                     </div>
-                    <div>
+                    <div className="kv-row">
                       <dt>Fingerprint</dt>
                       <dd>
-                        <code className="fingerprint" title={keccak256(key[2])}>
+                        <code className="mono" title={keccak256(key[2])}>
                           {keccak256(key[2]).slice(0, 14)}…
                         </code>
                       </dd>
@@ -494,18 +530,18 @@ export function Verification({
               </>
             )}
             {window && (
-              <div>
+              <div className="kv-row">
                 <dt>EVM window</dt>
                 <dd>{window.live ? "Open" : window.found ? "Closed" : "None"}</dd>
               </div>
             )}
             {window?.live && (
               <>
-                <div>
+                <div className="kv-row">
                   <dt>Remaining blocks</dt>
                   <dd>{String(window.remainingBlocks)}</dd>
                 </div>
-                <div>
+                <div className="kv-row">
                   <dt>Remaining transactions</dt>
                   <dd>{String(window.remainingTxs)}</dd>
                 </div>
@@ -514,12 +550,12 @@ export function Verification({
           </dl>
         )}
         {keyError && (
-          <p role="alert" className="feedback">
+          <p role="alert" className="feedback error">
             {keyError}
           </p>
         )}
         {windowError && (
-          <p role="alert" className="feedback">
+          <p role="alert" className="feedback error">
             {windowError}
           </p>
         )}
@@ -528,7 +564,7 @@ export function Verification({
             id="verify-order"
             label="Order to verify"
             value={current?.id ?? null}
-            onValueChange={onSelect}
+            onChange={onSelect}
             placeholder="Select an order"
             disabled={busy}
             options={[
@@ -545,21 +581,24 @@ export function Verification({
           />
         )}
         {current && (
-          <button disabled={busy} onClick={() => void verify()}>
+          <Button variant="secondary" shape="control" disabled={busy} onClick={() => void verify()}>
             Verify signature
-          </button>
+          </Button>
         )}
-        {busy && <p role="status">Checking signature…</p>}
+        {busy && (
+          <p className="feedback" role="status">
+            Checking signature…
+          </p>
+        )}
         {result && (
           <p role="status" className="feedback">
             {result}
           </p>
         )}
         {message && (
-          <details>
-            <summary>Signed payload</summary>
-            <pre>{message}</pre>
-          </details>
+          <Disclosure summary="Signed payload">
+            <pre className="payload-pre">{message}</pre>
+          </Disclosure>
         )}
       </div>
     </Pane>

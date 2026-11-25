@@ -1,21 +1,29 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { batchAbi } from "@plinth/intent";
-import { Wallet } from "lucide-react";
+import { ArrowLeftRight, GitMerge, KeyRound, ListOrdered, Wallet } from "lucide-react";
 import { createPublicClient, getAddress, http, parseEventLogs, type Hex } from "viem";
 import { Escrow, Verification } from "./AccountPanels";
+import {
+  AppShell,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  ErrorBanner,
+  Select,
+  type NavItem,
+} from "./components";
 import { Market, type ChainBatch, type ChainFill, type FeedEvent } from "./Market";
 import {
   api,
   chainFor,
-  QOR,
   hydrate,
+  QOR,
   settlementAbi,
   type Asset,
   type Batch,
   type Network,
   type PoolIntent,
 } from "./protocol";
-import { Select } from "./Select";
 import { Ticket } from "./Ticket";
 import { Account, errorText, timeNow, Tx } from "./ui";
 import { connectWallet, type Session } from "./wallet";
@@ -37,6 +45,7 @@ const diana: Network = {
   ],
   fromBlock: env.VITE_DIANA_FROM_BLOCK || "10706787",
 };
+
 type Status = {
   settlement: string;
   chainId: number;
@@ -44,11 +53,72 @@ type Status = {
   dryRun: boolean;
   lastError?: string;
 };
+type ThemeMode = "system" | "light" | "dark";
+const ROUTES = ["/", "/orders", "/settlement", "/verify"] as const;
+type Route = (typeof ROUTES)[number];
+
+const THEME_STORAGE_KEY = "plinth-theme";
 const emptyState = { busy: false, message: "", error: false };
+
+const routeTitles: Record<Route, string> = {
+  "/": "Trading terminal",
+  "/orders": "Order book",
+  "/settlement": "Batch settlement",
+  "/verify": "Escrow and PQC verification",
+};
+
+function initialRoute(): Route {
+  if (typeof window === "undefined") return "/";
+  const path = window.location.pathname;
+  return (ROUTES as readonly string[]).includes(path) ? (path as Route) : "/";
+}
+
+function initialTheme(): ThemeMode {
+  if (typeof window === "undefined") return "system";
+  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+  return saved === "light" || saved === "dark" || saved === "system" ? saved : "system";
+}
+
+function PlinthMark() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="2" y="16" width="20" height="4.5" rx="1.5" fill="var(--ink)" />
+      <rect x="5" y="9.5" width="14" height="4.5" rx="1.5" fill="var(--accent)" />
+      <rect x="8.5" y="4" width="7" height="3.5" rx="1" fill="var(--ink)" opacity="0.72" />
+    </svg>
+  );
+}
 
 export function App() {
   const [localConfig, setLocalConfig] = useState<Network>();
   const [mode, setMode] = useState<"diana" | "local" | "loading">("loading");
+  const [route, setRoute] = useState<Route>(initialRoute);
+  const [theme, setTheme] = useState<ThemeMode>(initialTheme);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "system") delete root.dataset.theme;
+    else root.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const onPop = () => setRoute(initialRoute());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const navigate = useCallback((nextId: Route) => {
+    setRoute(nextId);
+    if (typeof window !== "undefined" && window.location.pathname !== nextId) {
+      window.history.pushState(null, "", nextId);
+    }
+  }, []);
+
   useEffect(() => {
     if (!env.VITE_LOCAL_SOLVER_URL && !["localhost", "127.0.0.1"].includes(location.hostname)) {
       setMode("diana");
@@ -66,11 +136,11 @@ export function App() {
         (config: Network) => {
           if (active) {
             setLocalConfig(config);
-            setMode((mode) => (mode === "loading" ? "local" : mode));
+            setMode((current) => (current === "loading" ? "local" : current));
           }
         },
         () => {
-          if (active) setMode((mode) => (mode === "loading" ? "diana" : mode));
+          if (active) setMode((current) => (current === "loading" ? "diana" : current));
         },
       );
     return () => {
@@ -79,6 +149,7 @@ export function App() {
       controller.abort();
     };
   }, []);
+
   async function switchMode(value: "local" | "diana") {
     setMode(value);
     if (value === "local") {
@@ -89,75 +160,142 @@ export function App() {
       }
     }
   }
-  const header = (wallet?: ReactNode) => (
-    <header className="masthead">
-      <div className="brand">
-        <svg aria-hidden="true" viewBox="0 0 42 32" width="42" height="32">
-          <path fill="var(--ink)" d="M1 4h40v8H1zM5 26h32v4H5z" />
-          <path fill="var(--accent)" d="M13 12h16v14H13z" />
-        </svg>
-        <strong>Plinth</strong>
-      </div>
-      <Select<"local" | "diana">
-        id="network-mode"
-        label="Network mode"
-        labelHidden
-        className="network-control"
-        value={mode === "loading" ? null : mode}
-        placeholder="Detecting network…"
-        onValueChange={(value) => void switchMode(value)}
-        options={[
-          { value: "diana", label: "QoreChain Diana" },
-          { value: "local", label: "Local Devnet" },
-        ]}
-      />
-      {wallet}
-    </header>
+
+  const navItems: NavItem<Route>[] = [
+    { id: "/", label: "Terminal", icon: <ArrowLeftRight size={17} aria-hidden="true" /> },
+    { id: "/orders", label: "Order book", icon: <ListOrdered size={17} aria-hidden="true" /> },
+    { id: "/settlement", label: "Settlement", icon: <GitMerge size={17} aria-hidden="true" /> },
+    { id: "/verify", label: "Verification", icon: <KeyRound size={17} aria-hidden="true" /> },
+  ];
+
+  const networkSelect = (
+    <Select<"local" | "diana">
+      id="network-mode"
+      label="Network mode"
+      hideLabel
+      appearance="pill"
+      value={mode === "loading" ? null : mode}
+      placeholder="Detecting network…"
+      onChange={(value) => void switchMode(value)}
+      options={[
+        { value: "diana", label: "QoreChain Diana" },
+        { value: "local", label: "Local Devnet" },
+      ]}
+    />
   );
 
-  return (
-    <>
-      <a className="skip-link" href="#main">
-        Skip to main content
-      </a>
-      {mode === "loading" ? (
-        <>
-          {header()}
-          <main id="main" className="shell" tabIndex={-1}>
-            <p role="status">Detecting local devnet…</p>
-          </main>
-        </>
-      ) : mode === "local" && !localConfig ? (
-        <>
-          {header()}
-          <main id="main" className="shell" tabIndex={-1}>
-            <h1>Local Devnet</h1>
-            <p>
-              Start the local launcher with <code>bun devnet</code> to connect.
-            </p>
-            <button onClick={() => void switchMode("local")}>Retry connection</button>
-          </main>
-        </>
-      ) : (
-        <Terminal
-          key={mode}
-          header={header}
-          network={mode === "local" ? localConfig! : diana}
-          local={mode === "local"}
+  const themeSelect = (
+    <Select<ThemeMode>
+      id="theme-mode"
+      label="Theme"
+      hideLabel
+      appearance="pill"
+      value={theme}
+      onChange={setTheme}
+      options={[
+        { value: "system", label: "Theme: System" },
+        { value: "light", label: "Theme: Light" },
+        { value: "dark", label: "Theme: Dark" },
+      ]}
+    />
+  );
+
+  if (mode === "loading") {
+    return (
+      <AppShell
+        brandName="Plinth"
+        brandMark={<PlinthMark />}
+        nav={navItems}
+        active={route}
+        onNavigate={navigate}
+        topBar={
+          <div className="topbar-row">
+            <div className="topbar-meta">
+              <span className="network-badge">CHAIN 9800</span>
+            </div>
+            <div className="topbar-controls">
+              {networkSelect}
+              {themeSelect}
+            </div>
+          </div>
+        }
+      >
+        <h1 tabIndex={-1} data-page-title className="sr-only">
+          Detecting network
+        </h1>
+        <p className="feedback" role="status">
+          Detecting local devnet…
+        </p>
+      </AppShell>
+    );
+  }
+
+  if (mode === "local" && !localConfig) {
+    return (
+      <AppShell
+        brandName="Plinth"
+        brandMark={<PlinthMark />}
+        nav={navItems}
+        active={route}
+        onNavigate={navigate}
+        topBar={
+          <div className="topbar-row">
+            <div className="topbar-meta">
+              <span className="network-badge">LOCAL DEVNET · ANVIL 9800</span>
+            </div>
+            <div className="topbar-controls">
+              {networkSelect}
+              {themeSelect}
+            </div>
+          </div>
+        }
+      >
+        <h1 tabIndex={-1} data-page-title className="sr-only">
+          Local Devnet
+        </h1>
+        <EmptyState
+          title="Local Devnet"
+          description="Start the local launcher with `bun devnet` to connect."
+          action={
+            <Button variant="primary" onClick={() => void switchMode("local")}>
+              Retry connection
+            </Button>
+          }
         />
-      )}
-    </>
+      </AppShell>
+    );
+  }
+
+  return (
+    <Terminal
+      key={mode}
+      network={mode === "local" ? localConfig! : diana}
+      local={mode === "local"}
+      route={route}
+      navigate={navigate}
+      navItems={navItems}
+      networkSelect={networkSelect}
+      themeSelect={themeSelect}
+    />
   );
 }
 
 function Terminal({
   network,
   local,
-  header,
+  route,
+  navigate,
+  navItems,
+  networkSelect,
+  themeSelect,
 }: {
   network: Network;
   local: boolean;
-  header: (wallet: ReactNode) => ReactNode;
+  route: Route;
+  navigate: (next: Route) => void;
+  navItems: NavItem<Route>[];
+  networkSelect: React.ReactNode;
+  themeSelect: React.ReactNode;
 }) {
   const [session, setSession] = useState<Session>();
   const [devAccount, setDevAccount] = useState(0);
@@ -178,6 +316,9 @@ function Terminal({
   const [selected, setSelected] = useState("");
   const [solveState, setSolveState] = useState(emptyState);
   const [submitted, setSubmitted] = useState<Hex>();
+  const [confirmAction, setConfirmAction] = useState<
+    { kind: "solve" } | { kind: "submit"; batch: Batch } | null
+  >(null);
   const refreshMarket = useRef<() => void>(() => {});
   const refreshChain = useRef<() => void>(() => {});
   const client = useMemo(
@@ -186,11 +327,11 @@ function Terminal({
   );
   const { solver, assets, settlement } = network;
 
-  function refresh() {
+  const refresh = useCallback(() => {
     refreshMarket.current();
     refreshChain.current();
     setRevision((value) => value + 1);
-  }
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(timeNow()), 1000);
@@ -306,8 +447,9 @@ function Terminal({
       try {
         const tip = await client.getBlockNumber({ cacheTime: 0 });
         nextBlock ??= tip > 1000n ? tip - 1000n : 0n;
+        const step = local ? 1000n : 5000n;
         while (active && nextBlock <= tip) {
-          const end: bigint = nextBlock + 999n < tip ? nextBlock + 999n : tip;
+          const end: bigint = nextBlock + step - 1n < tip ? nextBlock + step - 1n : tip;
           const logs = await client.getLogs({
             address: settlement,
             fromBlock: nextBlock,
@@ -366,7 +508,7 @@ function Terminal({
       clearInterval(timer);
       refreshChain.current = () => {};
     };
-  }, [client, network.fromBlock, settlement]);
+  }, [client, local, network.fromBlock, settlement]);
 
   async function connect() {
     setConnecting(true);
@@ -379,6 +521,7 @@ function Terminal({
       setConnecting(false);
     }
   }
+
   async function nonceUsed(nonce: bigint) {
     if (!session || !settlement) throw new Error("Connect a wallet and configure Settlement.");
     return client.readContract({
@@ -388,6 +531,7 @@ function Terminal({
       args: [session.address, nonce],
     });
   }
+
   async function sendBatch(batch: Batch) {
     if (!settlement || !session)
       throw new Error("Connect an EVM wallet to submit the built batch.");
@@ -447,166 +591,222 @@ function Terminal({
 
   const accountKey = session?.address ?? "disconnected";
   const panelProps = { network, client, session, local, revision };
-  return (
-    <>
-      {header(
-        <div className="connect">
-          {local && (
-            <Select
-              id="dev-trader"
-              label="Dev trader"
-              labelHidden
-              value={devAccount}
-              disabled={connecting}
-              onValueChange={(value) => {
-                setDevAccount(value);
-                setSession(undefined);
-              }}
-              options={[
-                { value: 0, label: "Dev trader A" },
-                { value: 1, label: "Dev trader B" },
-                { value: 2, label: "Dev trader C" },
-              ]}
-            />
-          )}
-          <button
-            className={session ? "" : "primary"}
+  const canSolve = Boolean(
+    solver &&
+    settlement &&
+    market.status &&
+    !solverError &&
+    (!market.status.dryRun || local || session),
+  );
+  const canSubmit = Boolean(market.status?.dryRun && session && !local);
+
+  const banners = [
+    ...(connectError ? [{ message: connectError }] : []),
+    ...(solverError ? [{ message: `Solver · ${solverError}` }] : []),
+    ...(chainError ? [{ message: `Chain · ${chainError}` }] : []),
+  ];
+
+  const topBar = (
+    <div className="topbar-row">
+      <div className="topbar-meta">
+        <span className="network-badge">
+          {local ? "LOCAL DEVNET · ANVIL 9800" : "DIANA TESTNET · 9800"}
+        </span>
+        {solver && (
+          <span className="status-pill" role="status">
+            <span className="status-dot" data-state={streaming ? "ok" : "off"} aria-hidden="true" />
+            {streaming ? "Solver feed live" : "Connecting to solver feed"}
+          </span>
+        )}
+        {settlement && (
+          <span className="status-pill">
+            Settlement <Account address={settlement} local={local} />
+          </span>
+        )}
+      </div>
+
+      <div className="topbar-controls">
+        {networkSelect}
+        {local && (
+          <Select<number>
+            id="dev-trader"
+            label="Dev trader"
+            hideLabel
+            appearance="pill"
+            value={devAccount}
             disabled={connecting}
-            onClick={() => (session ? setSession(undefined) : void connect())}
-          >
-            <Wallet size={16} />
-            {connecting
-              ? "Connecting wallet…"
-              : session
-                ? "Disconnect wallet"
-                : local
-                  ? "Connect dev wallet"
-                  : "Connect QoreX"}
-          </button>
-          {session && <Account address={session.address} local={local} />}
-        </div>,
-      )}
-      <main id="main" className="shell" tabIndex={-1}>
+            onChange={(value) => {
+              setDevAccount(value);
+              setSession(undefined);
+            }}
+            options={[
+              { value: 0, label: "Dev trader A" },
+              { value: 1, label: "Dev trader B" },
+              { value: 2, label: "Dev trader C" },
+            ]}
+          />
+        )}
+        {session && (
+          <span className="account-chip">
+            <Account address={session.address} local={local} />
+          </span>
+        )}
+        <Button
+          variant={session ? "secondary" : "primary"}
+          size="compact"
+          shape="pill"
+          disabled={connecting}
+          onClick={() => (session ? setSession(undefined) : void connect())}
+        >
+          <Wallet size={15} aria-hidden="true" />
+          {connecting
+            ? "Connecting wallet…"
+            : session
+              ? "Disconnect wallet"
+              : local
+                ? "Connect dev wallet"
+                : "Connect QoreX"}
+        </Button>
+        {themeSelect}
+      </div>
+    </div>
+  );
+
+  const ticketNode = (
+    <Ticket
+      key={accountKey}
+      assets={assets}
+      settlement={settlement}
+      solverReady={Boolean(market.status && !solverError)}
+      client={client}
+      revision={revision}
+      solver={solver}
+      session={session}
+      intents={market.intents}
+      nonceUsed={nonceUsed}
+      refresh={refresh}
+    />
+  );
+
+  const escrowNode = (
+    <Escrow key={`escrow-${accountKey}`} {...panelProps} nonceUsed={nonceUsed} refresh={refresh} />
+  );
+
+  const verifyNode = (
+    <Verification
+      key={`verify-${accountKey}`}
+      {...panelProps}
+      intents={market.intents}
+      selected={selected}
+      onSelect={setSelected}
+    />
+  );
+
+  const marketProps = {
+    intents: market.intents,
+    batches: market.batches,
+    chainBatches,
+    assets,
+    events,
+    local,
+    now,
+    solve: () => setConfirmAction({ kind: "solve" }),
+    solveState,
+    hasSolver: Boolean(solver),
+    hasSettlement: Boolean(settlement),
+    canSolve,
+    canSubmit,
+    submitBatch: (batch: Batch) => setConfirmAction({ kind: "submit", batch }),
+    onInspect: (id: string) => {
+      setSelected(id);
+      if (route === "/orders") navigate("/verify");
+      else document.getElementById("verification")?.focus();
+    },
+  };
+
+  return (
+    <AppShell
+      brandName="Plinth"
+      brandMark={<PlinthMark />}
+      nav={navItems}
+      active={route}
+      onNavigate={navigate}
+      topBar={topBar}
+      wide={route !== "/verify"}
+      sidebarFooter={
+        <a
+          className="sidebar-link"
+          href="https://github.com/antarktier/plinth/blob/main/app/README.md"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Terminal documentation
+        </a>
+      }
+    >
+      <div className="section-stack">
         <div className="page-head">
-          <div>
-            <h1>Trading terminal</h1>
-            <p className="network-tag">{local ? "Anvil · Chain 9800" : "Chain 9800"}</p>
+          <div className="page-head-copy">
+            <h1 tabIndex={-1} data-page-title>
+              {routeTitles[route]}
+            </h1>
+            <p>
+              CoW batch settlement with hybrid ML-DSA-87 verification ·{" "}
+              {local ? "Anvil chain 9800" : "QoreChain Diana · Chain 9800"}
+            </p>
           </div>
-          <nav aria-label="Terminal sections">
-            <a href="#ticket">Trade</a>
-            <a href="#escrow">Escrow</a>
-            {solver && <a href="#pool">Order book</a>}
-            <a href="#settlement">Settlement</a>
-            <a href="#verification">PQC verification</a>
-          </nav>
         </div>
-        {connectError && (
-          <p role="alert" className="notice">
-            {connectError}
-          </p>
-        )}
-        {(solver || settlement) && (
-          <div className="rail">
-            {solver && (
-              <p role="status">
-                <i className={streaming ? "live-dot active" : "live-dot"} />{" "}
-                {streaming ? "Solver feed live" : "Connecting to solver feed"}
-              </p>
-            )}
-            {settlement && (
-              <p>
-                Settlement <Account address={settlement} local={local} />
-              </p>
-            )}
-          </div>
-        )}
-        {solverError && (
-          <p className="notice" role="alert">
-            Solver · {solverError}
-          </p>
-        )}
-        {chainError && (
-          <p className="notice" role="alert">
-            Chain · {chainError}
-          </p>
-        )}
+
+        <ErrorBanner errors={banners} />
+
         {submitted && (
-          <p className="notice">
+          <p className="banner" role="status">
             Wallet submission <Tx hash={submitted} local={local} />
           </p>
         )}
-        <div className="terminal-grid">
-          <div className="trade-column">
-            <Ticket
-              key={accountKey}
-              assets={assets}
-              settlement={settlement}
-              solverReady={Boolean(market.status && !solverError)}
-              client={client}
-              revision={revision}
-              solver={solver}
-              session={session}
-              intents={market.intents}
-              nonceUsed={nonceUsed}
-              refresh={refresh}
-            />
-            <Escrow
-              key={`escrow-${accountKey}`}
-              {...panelProps}
-              nonceUsed={nonceUsed}
-              refresh={refresh}
-            />
+
+        {route === "/" && (
+          <div className="terminal-columns">
+            <div className="section-stack">
+              {ticketNode}
+              {escrowNode}
+            </div>
+            <div className="section-stack">
+              <Market {...marketProps} view="all" />
+              {verifyNode}
+            </div>
           </div>
-          <div className="market-column">
-            <Market
-              intents={market.intents}
-              batches={market.batches}
-              chainBatches={chainBatches}
-              assets={assets}
-              events={events}
-              local={local}
-              now={now}
-              solve={() => {
-                if (
-                  window.confirm("Settle matching orders now? Confirmed fills cannot be reversed.")
-                )
-                  void solve();
-              }}
-              solveState={solveState}
-              hasSolver={Boolean(solver)}
-              hasSettlement={Boolean(settlement)}
-              canSolve={Boolean(
-                solver &&
-                settlement &&
-                market.status &&
-                !solverError &&
-                (!market.status.dryRun || local || session),
-              )}
-              canSubmit={Boolean(market.status?.dryRun && session && !local)}
-              submitBatch={(batch) => {
-                if (window.confirm("Settle this batch? Confirmed fills cannot be reversed."))
-                  void solve(batch);
-              }}
-              onInspect={(id) => {
-                setSelected(id);
-                document.getElementById("verification")?.focus();
-              }}
-            />
-            <Verification
-              key={`verify-${accountKey}`}
-              {...panelProps}
-              intents={market.intents}
-              selected={selected}
-              onSelect={setSelected}
-            />
+        )}
+
+        {route === "/orders" && <Market {...marketProps} view="orders" />}
+
+        {route === "/settlement" && <Market {...marketProps} view="settlement" />}
+
+        {route === "/verify" && (
+          <div className="section-stack">
+            {escrowNode}
+            {verifyNode}
           </div>
-        </div>
-      </main>
-      <footer className="shell">
-        <a href="https://github.com/antarktier/plinth/blob/main/app/README.md">
-          Terminal documentation
-        </a>
-      </footer>
-    </>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={
+          confirmAction?.kind === "submit"
+            ? "Settle batch with wallet"
+            : "Settle matching orders now"
+        }
+        description="Confirmed fills cannot be reversed."
+        confirmLabel={confirmAction?.kind === "submit" ? "Settle batch" : "Solve & settle"}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (action?.kind === "submit") void solve(action.batch);
+          else if (action?.kind === "solve") void solve();
+        }}
+      />
+    </AppShell>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { ArrowDownUp, ArrowRight } from "lucide-react";
 import { maxUint256, parseUnits, type PublicClient, type Address } from "viem";
+import { Button, Select } from "./components";
 import {
   api,
   hydrate,
@@ -10,11 +11,11 @@ import {
   type Fill,
   type PoolIntent,
 } from "./protocol";
-import { Select } from "./Select";
 import { errorText, Pane, rate, timeNow, units } from "./ui";
 import type { Session } from "./wallet";
 
 const uint64Max = (1n << 64n) - 1n;
+
 export function amount(value: string, decimals: number) {
   if (!/^\d+(\.\d+)?$/.test(value) || (value.split(".")[1]?.length ?? 0) > decimals)
     throw new Error("Enter a valid amount within token precision.");
@@ -22,6 +23,7 @@ export function amount(value: string, decimals: number) {
   if (parsed > maxUint256) throw new Error("Amount is out of range.");
   return parsed;
 }
+
 class TicketError extends Error {
   constructor(
     message: string,
@@ -84,6 +86,7 @@ type Props = {
   nonceUsed(this: void, nonce: bigint): Promise<boolean>;
   refresh(this: void): void;
 };
+
 export function Ticket({
   assets,
   settlement,
@@ -140,6 +143,7 @@ export function Ticket({
       maxSolverFee,
     };
   }
+
   const key = JSON.stringify([
     sellIndex,
     buyIndex,
@@ -158,6 +162,7 @@ export function Ticket({
       /^\d+$/.test(nonce) &&
       BigInt(order.nonce) === BigInt(nonce),
   );
+
   useEffect(() => {
     if (inPool || !solverReady) return;
     let order: Draft;
@@ -259,15 +264,16 @@ export function Ticket({
   if (!settlement || !solver || !session)
     return (
       <Pane title={title} id="ticket">
-        <p className="empty">
+        <p className="pane-empty">
           {!settlement
             ? "Configure the settlement contract to place orders."
             : !solver
-              ? "Configure a solver to place orders."
+              ? "Configure a solver URL to submit orders."
               : "Connect a wallet to place an order."}
         </p>
       </Pane>
     );
+
   let validation = "";
   let invalidField = "";
   try {
@@ -291,6 +297,7 @@ export function Ticket({
         [hint, invalid ? "ticket-validation" : undefined].filter(Boolean).join(" ") || undefined,
     };
   }
+
   const available = balance?.asset === sell.address ? balance.amount : undefined;
   const limit = rate(buyText, sellText);
   function reset() {
@@ -309,28 +316,29 @@ export function Ticket({
 
   const shownQuote = solverReady && !validation && quote?.key === key ? quote : undefined;
   const fill = shownQuote?.fill;
+
   return (
     <Pane
       title={title}
       id="ticket"
       end={
-        <button type="button" className="quiet" disabled={Boolean(busy)} onClick={reset}>
+        <Button variant="text" disabled={Boolean(busy)} onClick={reset}>
           Reset ticket
-        </button>
+        </Button>
       }
     >
-      <form className="ticket body" onSubmit={submit}>
+      <form className="pane-body" onSubmit={submit}>
         <fieldset className="field-pair">
           <legend className="sr-only">Trading pair</legend>
           <Select
             id="sell-asset"
             label="Sell asset"
             value={sellIndex}
-            onValueChange={setSell}
+            onChange={setSell}
             options={assetOptions}
           />
           <button
-            className="swap"
+            className="swap-btn"
             type="button"
             aria-label="Swap sell and buy assets"
             onClick={() => {
@@ -340,47 +348,53 @@ export function Ticket({
               setBuyText(sellText);
             }}
           >
-            <ArrowDownUp size={14} />
+            <ArrowDownUp size={15} aria-hidden="true" />
           </button>
           <Select
             id="buy-asset"
             label="Buy asset"
             {...fieldError("buy-asset")}
             value={buyIndex}
-            onValueChange={setBuy}
+            onChange={setBuy}
             options={assetOptions}
           />
         </fieldset>
-        <div className="two">
+        <div className="field-grid-2">
           <div className="field">
-            <label htmlFor="sell-amount">Sell amount ({sell.symbol})</label>
+            <label className="field-label" htmlFor="sell-amount">
+              Sell amount ({sell.symbol})
+            </label>
             <input
               id="sell-amount"
+              className="input-control mono tabular"
               inputMode="decimal"
               {...fieldError("sell-amount", available === undefined ? undefined : "sell-escrow")}
               value={sellText}
               onChange={(e) => setSellText(e.target.value)}
             />
             {available !== undefined && (
-              <small id="sell-escrow">
+              <small id="sell-escrow" className="field-hint">
                 In escrow: {units(available, sell)} {sell.symbol}
               </small>
             )}
           </div>
-          <label htmlFor="buy-amount">
-            Minimum buy ({buy.symbol})
+          <div className="field">
+            <label className="field-label" htmlFor="buy-amount">
+              Minimum buy ({buy.symbol})
+            </label>
             <input
               id="buy-amount"
+              className="input-control mono tabular"
               {...fieldError("buy-amount")}
               inputMode="decimal"
               value={buyText}
               onChange={(e) => setBuyText(e.target.value)}
             />
-          </label>
+          </div>
         </div>
         {limit && (
-          <dl className="readouts">
-            <div>
+          <dl>
+            <div className="kv-row">
               <dt>Limit price</dt>
               <dd>
                 {limit} {buy.symbol}/{sell.symbol}
@@ -392,7 +406,7 @@ export function Ticket({
           id="deadline"
           label="Deadline"
           value={duration}
-          onValueChange={setDuration}
+          onChange={setDuration}
           options={[
             { value: "300", label: "5 minutes" },
             { value: "900", label: "15 minutes" },
@@ -402,66 +416,81 @@ export function Ticket({
           ]}
         />
         {duration === "custom" && (
-          <label htmlFor="custom-deadline">
-            Unix timestamp
+          <div className="field">
+            <label className="field-label" htmlFor="custom-deadline">
+              Unix timestamp
+            </label>
             <input
               id="custom-deadline"
+              className="input-control mono tabular"
               {...fieldError("custom-deadline")}
               inputMode="numeric"
               value={custom}
               onChange={(e) => setCustom(e.target.value)}
             />
-          </label>
+          </div>
         )}
-        <div className="two">
+        <div className="field-grid-2">
           <div className="field">
-            <label htmlFor={nonceId}>Nonce</label>
-            <div className="input-action">
+            <label className="field-label" htmlFor={nonceId}>
+              Nonce
+            </label>
+            <div className="action-row">
               <input
                 id={nonceId}
+                className="input-control input-grow mono tabular"
                 {...fieldError("nonce")}
                 inputMode="numeric"
                 value={nonce}
                 onChange={(e) => setNonce(e.target.value)}
               />
-              <button type="button" disabled={Boolean(busy)} onClick={() => void suggest()}>
+              <Button
+                variant="secondary"
+                size="compact"
+                shape="control"
+                disabled={Boolean(busy)}
+                onClick={() => void suggest()}
+              >
                 Fill unused nonce
-              </button>
+              </Button>
             </div>
           </div>
-          <label htmlFor="solver-fee">
-            Max solver fee ({buy.symbol})
+          <div className="field">
+            <label className="field-label" htmlFor="solver-fee">
+              Max solver fee ({buy.symbol})
+            </label>
             <input
               id="solver-fee"
+              className="input-control mono tabular"
               {...fieldError("solver-fee")}
               inputMode="decimal"
               value={fee}
               onChange={(e) => setFee(e.target.value)}
             />
-          </label>
+          </div>
         </div>
         {shownQuote && (
-          <div className="quote" aria-live="polite">
+          <div className="quote-box" aria-live="polite">
             <h3>Solver quote</h3>
-            <p>
+            <p className="feedback">
               {shownQuote.error ??
                 (fill ? "Estimated match" : "No compatible fill in the order book")}
             </p>
             {fill && (
-              <dl className="readouts">
-                <div>
+              <dl>
+                <div className="kv-row">
                   <dt>Matched sell</dt>
                   <dd>
                     {units(fill.sellAmount, sell)} {sell.symbol}
                   </dd>
                 </div>
-                <div>
+                <div className="kv-row">
                   <dt>Expected output</dt>
                   <dd>
                     {units(fill.buyAmount, buy)} {buy.symbol}
                   </dd>
                 </div>
-                <div>
+                <div className="kv-row">
                   <dt>Suggested fee</dt>
                   <dd>
                     {units(fill.solverFee, buy)} {buy.symbol}
@@ -477,7 +506,7 @@ export function Ticket({
           </p>
         )}
         {showValidation && (
-          <p id="ticket-validation" className="feedback" role="alert">
+          <p id="ticket-validation" className="feedback error" role="alert">
             {validation}
           </p>
         )}
@@ -488,21 +517,23 @@ export function Ticket({
               : "Waiting for signature and submission…"}
           </p>
         )}
-        <button
-          className="primary"
+        <Button
+          type="submit"
+          variant="primary"
+          shape="control"
           disabled={Boolean(busy || validation || !solverReady || acceptedNonce === nonce)}
           aria-describedby={showValidation ? "ticket-validation" : undefined}
         >
           Sign and submit order
-          <ArrowRight size={15} />
-        </button>
+          <ArrowRight size={15} aria-hidden="true" />
+        </Button>
         {error && (
-          <p role="alert" className="feedback">
+          <p role="alert" className="feedback error">
             {error}
           </p>
         )}
         {acceptedNonce !== undefined && (
-          <p role="status" className="feedback">
+          <p role="status" className="feedback success">
             Order #{acceptedNonce} accepted
           </p>
         )}

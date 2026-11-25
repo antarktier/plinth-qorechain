@@ -1,7 +1,12 @@
 import { createRoot } from "react-dom/client";
-import "@fontsource-variable/inter/wght.css";
-import "@fontsource/ibm-plex-mono/latin-400.css";
-import "./style.css";
+import "./styles/fonts";
+import "./styles/theme.css";
+import "./styles/brand.css";
+import { installKeyboardHandling } from "./lib/softKeyboard";
+import { installSquircles } from "./lib/squircle";
 import { App } from "./App";
+
+installKeyboardHandling();
+installSquircles();
 
 createRoot(document.getElementById("root")!).render(<App />);
