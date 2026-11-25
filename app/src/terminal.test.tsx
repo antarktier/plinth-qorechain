@@ -1,0 +1,127 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { encodeBatchIntent, signBatchIntent, verifyBatchIntent } from "@plinth/intent";
+import { bytesToHex, parseEther, type Address, type PublicClient } from "viem";
+import { Escrow, Verification } from "./AccountPanels";
+import { devIdentity } from "./dev-keys";
+import { Market, type ChainBatch } from "./Market";
+import { hydrate, QOR, type Asset, type Draft, type PoolIntent } from "./protocol";
+import { Ticket, validateTicket } from "./Ticket";
+import { connectWallet } from "./wallet";
+
+const token: Asset = { symbol: "PLB", address: "0x0000000000000000000000000000000000000123", decimals: 18 };
+const settlement = "0x0000000000000000000000000000000000000321" as Address;
+const network = { rpc: "http://127.0.0.1:8545", solver: "http://127.0.0.1:8787", settlement, assets: [QOR, token] };
+const identity = devIdentity(0);
+const draft: Draft = {
+  order: { trader: identity.account.address, sellToken: QOR.address, buyToken: token.address, settlement, chainId: "9800",
+    sellAmount: String(parseEther("5")), minBuyAmount: String(parseEther("4")), nonce: "3", deadline: "4102444800" },
+  maxSolverFee: "0",
+};
+const order = hydrate(draft);
+const signed = signBatchIntent(order, identity.classical, identity.pq);
+const pooled: PoolIntent = { id: "intent-3", intent: draft, signature: bytesToHex(Uint8Array.from(atob(signed.pq!.signature), (c) => c.charCodeAt(0))), status: "open" };
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  delete window.qorex;
+  delete window.ethereum;
+});
+
+describe("intent ticket", () => {
+  it("rejects repeated assets, fractional overprecision and expired deadlines", () => {
+    expect(() => validateTicket(QOR, QOR, "1", "1", "0", "0", draft.order.deadline)).toThrow("two different assets");
+    expect(() => validateTicket(QOR, { ...token, decimals: 2 }, "1", "0.001", "0", "0", draft.order.deadline)).toThrow("precision");
+    expect(() => validateTicket(QOR, token, "1", "1", "0", "0", "1")).toThrow("future Unix");
+  });
+
+  it("requests an unsigned live preview and displays the returned fill and fee", async () => {
+    const fetchMock = vi.fn(async (_url: string, _request: RequestInit) => new Response(JSON.stringify({
+      fill: { sellAmount: String(parseEther("5")), buyAmount: String(parseEther("4")), solverFee: "0" },
+    })));
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await connectWallet(network, true, 0);
+    render(<Ticket assets={network.assets} settlement={settlement} solver={network.solver} session={session}
+      intents={[]} nonceUsed={async (nonce) => nonce < 2n} refresh={() => {}}/>);
+    fireEvent.click(screen.getByRole("button", { name: "Suggest unused nonce" }));
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "Nonce" }) as HTMLInputElement).value).toBe("2"));
+    fireEvent.change(screen.getByLabelText("Sell amount"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Minimum buy"), { target: { value: "4" } });
+    expect(await screen.findByText("4 PLB")).toBeTruthy();
+    expect(screen.getByText("0 PLB")).toBeTruthy();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(network.solver + "/quote");
+    const request = JSON.parse(String(init.body));
+    expect(request).toMatchObject({ order: { nonce: "2", chainId: "9800" }, maxSolverFee: "0" });
+    expect(request).not.toHaveProperty("signature");
+  });
+});
+
+describe("wallet integration", () => {
+  it("derives a local signer and produces a valid hybrid V2 envelope", async () => {
+    const session = await connectWallet(network, true, 0);
+    expect(session.address).toBe(identity.account.address);
+    expect(verifyBatchIntent(order, await session.sign(order), identity.pq.publicKey)).toBe(true);
+  });
+
+  it("connects QoreX and sends the raw V2 payload to the hybrid signer", async () => {
+    const native = { enable: vi.fn(async () => {}), getKey: vi.fn(async () => ({ bech32Address: identity.bech32 })),
+      signArbitrary: vi.fn(async () => signed) };
+    window.qorex = { native };
+    const session = await connectWallet(network, false, 0);
+    expect(await session.sign(order)).toBe(signed);
+    expect(native.enable).toHaveBeenCalledWith("qorechain-diana");
+    expect(native.signArbitrary).toHaveBeenCalledWith("qorechain-diana", identity.bech32, encodeBatchIntent(order));
+  });
+
+  it("uses an announced QoreX EVM provider and checks the trader and chain", async () => {
+    window.qorex = { native: { enable: async () => {}, getKey: async () => ({ bech32Address: identity.bech32 }) } };
+    const request = vi.fn(async ({ method }: { method: string }) => {
+      if (method === "eth_requestAccounts") return [identity.account.address];
+      if (method === "eth_chainId") return "0x2648";
+      throw new Error(`Unexpected wallet method: ${method}`);
+    });
+    window.addEventListener("eip6963:requestProvider", () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: { info: { rdns: "network.qore.qorex" }, provider: { request } },
+    })), { once: true });
+    const session = await connectWallet(network, false, 0);
+    await session.wallet();
+    expect(request.mock.calls.map(([call]) => call.method)).toEqual(["eth_requestAccounts", "eth_chainId"]);
+  });
+});
+
+it("filters the pool and renders confirmed ring conservation", () => {
+  const filled = { trader: draft.order.trader, nonce: "3", sellToken: QOR.address, buyToken: token.address,
+    sellAmount: "5", buyAmount: "5", solverFee: "0" };
+  const chainBatch: ChainBatch = { txHash: `0x${"1".repeat(64)}`, solver: settlement, count: 2,
+    fills: [filled, { ...filled, sellToken: token.address, buyToken: QOR.address, nonce: "4" }] };
+  render(<Market intents={[pooled]} batches={[]} chainBatches={[chainBatch]} assets={network.assets} events={[]}
+    live now={0} local solve={() => {}} onInspect={() => {}} solveState={{ busy: false, message: "", error: false }}/>);
+  expect(screen.getByRole("button", { name: "QOR / PLB" })).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox", { name: "Filter trader" }), { target: { value: "missing" } });
+  expect(screen.getByText("No intents match these filters.")).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Directed settlement ring" })).toBeTruthy();
+  expect(screen.getAllByRole("cell", { name: "Balanced" })).toHaveLength(2);
+});
+
+it("reads escrow amounts, nonces, and PQC key metadata and verifies a pooled intent", async () => {
+  const session = await connectWallet(network, true, 0);
+  const client = {
+    getBalance: async () => parseEther("19"),
+    readContract: vi.fn(async ({ functionName }: { functionName: string }) => ({
+      pqcKeyStatus: [true, 1, bytesToHex(identity.pq.publicKey), true], pqcVerify: true,
+      balanceOf: parseEther("14"), escrowBalance: parseEther("7"),
+    }[functionName])),
+  } as unknown as PublicClient;
+  const props = { network, client, session, local: true, revision: 0 };
+  render(<><Escrow {...props} nonceUsed={async () => true} refresh={() => {}}/>
+    <Verification {...props} intents={[pooled]} selected={pooled.id} onSelect={() => {}}/></>);
+  const escrow = within(screen.getByRole("region", { name: "Escrow & balances" }));
+  await waitFor(() => expect(escrow.getByTestId("escrow-QOR").textContent).toBe("7"));
+  fireEvent.click(escrow.getByRole("button", { name: "Check nonce" }));
+  expect(await escrow.findByText("Nonce #0 used")).toBeTruthy();
+  expect(await screen.findByText("2,592 B")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Verify signature" }));
+  expect(await screen.findByText("ML-DSA-87 valid · Anvil mock accepted")).toBeTruthy();
+});

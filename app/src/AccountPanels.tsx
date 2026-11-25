@@ -1,0 +1,183 @@
+import { useEffect, useState, type FormEvent } from "react";
+import * as Tabs from "@radix-ui/react-tabs";
+import { batchIntentMessageBytes } from "@plinth/intent";
+import { addressFromBytes, pqVerify } from "@qorechain/qoresign";
+import { fetchEvmWindow, type EvmWindow } from "@qorechain/qoresign/network";
+import { bytesToHex, hexToBytes, keccak256, size, zeroAddress, type Hex, type PublicClient } from "viem";
+import { mockSignature } from "./dev-keys";
+import { hydrate, keyStatusAddress, pqAbi, settlementAbi, tokenAbi, verifyAddress, type Network, type PoolIntent } from "./protocol";
+import { amount } from "./Ticket";
+import { Account, errorText, Pane, Tx, units } from "./ui";
+import type { Session } from "./wallet";
+
+type PanelProps = { network: Network; client: PublicClient; session?: Session; local: boolean; revision: number };
+
+export function Escrow({ network, client, session, local, revision, nonceUsed, refresh }: PanelProps &
+  { nonceUsed(nonce: bigint): Promise<boolean>; refresh(): void }) {
+  const [rows, setRows] = useState<{ wallet: bigint; escrow?: bigint }[]>();
+  const [readError, setReadError] = useState("");
+  const [assetIndex, setAssetIndex] = useState(0);
+  const [operation, setOperation] = useState("deposit");
+  const [value, setValue] = useState("");
+  const [nonce, setNonce] = useState("0");
+  const [nonceStatus, setNonceStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tx, setTx] = useState<Hex>();
+  const [error, setError] = useState("");
+  const { assets, settlement } = network;
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    const account = session.address;
+    void Promise.all(assets.map(async ({ address }) => {
+      const [wallet, escrow] = await Promise.all([
+        address === zeroAddress ? client.getBalance({ address: account })
+          : client.readContract({ address, abi: tokenAbi, functionName: "balanceOf", args: [account] }),
+        settlement ? client.readContract({ address: settlement, abi: settlementAbi, functionName: "escrowBalance", args: [account, address] }) : undefined,
+      ]);
+      return { wallet, escrow };
+    })).then(
+      (values) => { if (active) { setRows(values); setReadError(""); } },
+      (failure) => { if (active) setReadError(errorText(failure)); },
+    );
+    return () => { active = false; };
+  }, [session, assets, settlement, client, revision]);
+
+  async function transact(event: FormEvent) {
+    event.preventDefault();
+    if (!session || !settlement) return;
+    setBusy(true);
+    setTx(undefined);
+    setError("");
+    try {
+      const asset = assets[assetIndex];
+      const quantity = amount(value, asset.decimals);
+      if (!quantity) throw new Error("Enter a positive amount.");
+      const wallet = await session.wallet();
+      const confirm = async (pending: Promise<Hex>) => {
+        const hash = await pending;
+        const receipt = await client.waitForTransactionReceipt({ hash, pollingInterval: 700 });
+        if (receipt.status !== "success" || receipt.transactionHash !== hash) throw new Error("Transaction reverted or was replaced.");
+        return hash;
+      };
+      const defaults = { account: wallet.account ?? session.address, chain: wallet.chain };
+      if (operation === "withdraw") {
+        setTx(await confirm(wallet.writeContract({ ...defaults, address: settlement, abi: settlementAbi, functionName: "withdraw", args: [asset.address, quantity] })));
+      } else if (asset.address === zeroAddress) {
+        setTx(await confirm(wallet.writeContract({ ...defaults, address: settlement, abi: settlementAbi, functionName: "depositNative", value: quantity })));
+      } else {
+        await confirm(wallet.writeContract({ ...defaults, address: asset.address, abi: tokenAbi, functionName: "approve", args: [settlement, quantity] }));
+        setTx(await confirm(wallet.writeContract({ ...defaults, address: settlement, abi: settlementAbi, functionName: "depositToken", args: [asset.address, quantity] })));
+      }
+      setValue("");
+      refresh();
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+  async function checkNonce() {
+    try {
+      if (!/^\d+$/.test(nonce) || BigInt(nonce) >= (1n << 64n)) throw new Error("Enter a valid uint64 nonce.");
+      setNonceStatus(await nonceUsed(BigInt(nonce)) ? `Nonce #${nonce} used` : `Nonce #${nonce} unused`);
+    } catch (failure) { setNonceStatus(errorText(failure)); }
+  }
+  return <Pane title="Escrow & balances" end={<span className="badge">{assets.length} Assets</span>} id="escrow">
+    {readError && <p role="alert" className="body feedback">{readError}</p>}
+    <div className="table-scroll"><table><thead><tr><th>Asset</th><th>Wallet</th><th>Escrow</th></tr></thead>
+      <tbody>{assets.map((asset, index) => <tr key={asset.address}><th>{asset.symbol}</th>
+        <td>{rows?.[index] ? units(rows[index].wallet, asset) : "—"}</td>
+        <td data-testid={`escrow-${asset.symbol}`}>{rows?.[index]?.escrow !== undefined ? units(rows[index].escrow!, asset) : "—"}</td></tr>)}</tbody>
+    </table></div>
+    <Tabs.Root value={operation} onValueChange={setOperation}>
+      <Tabs.List aria-label="Escrow operation" className="pool-tabs"><Tabs.Trigger value="deposit">Deposit</Tabs.Trigger><Tabs.Trigger value="withdraw">Withdraw</Tabs.Trigger></Tabs.List>
+      <Tabs.Content value={operation}>
+        <form className="body escrow-form" onSubmit={transact}>
+          <div className="two"><label>Asset<select value={assetIndex} onChange={(e) => setAssetIndex(Number(e.target.value))}>
+            {assets.map((asset, index) => <option key={asset.address} value={index}>{asset.symbol}</option>)}</select></label>
+            <label>Amount<input inputMode="decimal" value={value} placeholder="0.00" onChange={(e) => setValue(e.target.value)}/></label></div>
+          <button disabled={!session || !settlement || busy}>{busy ? "Awaiting confirmation…" : operation === "deposit" ? "Deposit to escrow" : "Withdraw from escrow"}</button>
+          {error && <p role="alert" className="feedback">{error}</p>}
+          {tx && <p role="status">Confirmed <Tx hash={tx} local={local}/></p>}
+        </form>
+      </Tabs.Content>
+    </Tabs.Root>
+    <div className="body nonce-check"><label>On-chain nonce<input inputMode="numeric" value={nonce} onChange={(e) => { setNonce(e.target.value); setNonceStatus(""); }}/></label>
+      <button disabled={!settlement || !session} onClick={() => void checkNonce()}>Check nonce</button>
+      {nonceStatus && <p role="status">{nonceStatus}</p>}
+    </div>
+  </Pane>;
+}
+
+export function Verification({ network, client, session, local, revision, intents, selected, onSelect }: PanelProps &
+  { intents: PoolIntent[]; selected: string; onSelect(id: string): void }) {
+  const [keyRead, setKey] = useState<{ account: Session["address"]; data: readonly [boolean, number, Hex, boolean] }>();
+  const [windowRead, setWindow] = useState<{ account: Session["address"]; data: EvmWindow }>();
+  const [keyError, setKeyError] = useState("");
+  const [windowError, setWindowError] = useState("");
+  const [result, setResult] = useState("");
+  const [busy, setBusy] = useState(false);
+  const current = intents.find(({ id }) => id === selected);
+  const account = current?.intent.order.trader ?? session?.address;
+  const key = keyRead?.account === account ? keyRead?.data : undefined;
+  const window = windowRead?.account === account ? windowRead?.data : undefined;
+  const message = current ? bytesToHex(batchIntentMessageBytes(hydrate(current.intent))) : undefined;
+  const keyStatus = (trader: Session["address"]) => client.readContract({
+    address: keyStatusAddress, abi: pqAbi, functionName: "pqcKeyStatus", args: [trader],
+  });
+  useEffect(() => {
+    if (!account) return;
+    let active = true;
+    setKeyError("");
+    setWindowError("");
+    void keyStatus(account).then(
+      (data) => { if (active) setKey({ account, data }); },
+      (error) => { if (active) setKeyError(errorText(error)); },
+    );
+    if (!local && network.rest) void fetchEvmWindow({ rest: network.rest, address: addressFromBytes(hexToBytes(account)).bech32 }).then(
+      (data) => { if (active) setWindow({ account, data }); },
+      (error) => { if (active) setWindowError(errorText(error)); },
+    );
+    return () => { active = false; };
+  }, [client, account, local, network.rest, revision]);
+  useEffect(() => { setResult(""); }, [selected]);
+
+  async function verify() {
+    if (!current || !message) return;
+    setBusy(true);
+    setResult("");
+    try {
+      const [registered, algorithm, pubkey, proven] = await keyStatus(current.intent.order.trader);
+      if (!registered || !proven || algorithm !== 1) throw new Error("Trader has no proven ML-DSA-87 key.");
+      if (local && !pqVerify(hexToBytes(pubkey), hexToBytes(message), hexToBytes(current.signature))) {
+        setResult("Invalid ML-DSA-87 signature"); return;
+      }
+      const signature = local ? mockSignature(pubkey, message) : current.signature;
+      const valid = await client.readContract({ address: verifyAddress, abi: pqAbi, functionName: "pqcVerify", args: [pubkey, signature, message] });
+      setResult(valid ? local ? "ML-DSA-87 valid · Anvil mock accepted" : "On-chain PQC signature valid" : "PQC verification failed");
+    } catch (failure) { setResult(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+
+  return <Pane title="PQC verification" end={<span className="badge accent">ML-DSA-87</span>} id="verification">
+    <div className="body verification">
+      {account ? <Account address={account} local={local}/> : <p>Connect a trader or select a pooled intent.</p>}
+      <dl className="readouts">
+        <div><dt>Registered</dt><dd>{key ? key[0] ? "Yes" : "No" : "—"}</dd></div>
+        <div><dt>Algorithm ID</dt><dd>{key ? key[1] === 1 ? "1 · ML-DSA-87" : key[1] : "—"}</dd></div>
+        <div><dt>Possession proven</dt><dd>{key ? key[3] ? "Yes" : "No" : "—"}</dd></div>
+        <div><dt>Public key length</dt><dd>{key ? `${size(key[2]).toLocaleString("en-US")} B` : "—"}</dd></div>
+        <div><dt>Fingerprint</dt><dd>{key && size(key[2]) > 0 ? <code className="fingerprint" title={keccak256(key[2])}>{keccak256(key[2]).slice(0, 14)}…</code> : "—"}</dd></div>
+        <div><dt>EVM window</dt><dd>{local ? "Anvil mock" : window ? window.live ? "Open" : window.found ? "Closed" : "None" : "—"}</dd></div>
+        {window?.live && <><div><dt>Remaining blocks</dt><dd>{String(window.remainingBlocks)}</dd></div><div><dt>Remaining transactions</dt><dd>{String(window.remainingTxs)}</dd></div></>}
+      </dl>
+      {keyError && <p role="alert" className="feedback">{keyError}</p>}
+      {windowError && <p role="alert" className="feedback">{windowError}</p>}
+      <label>Pooled intent<select value={selected} onChange={(e) => onSelect(e.target.value)} disabled={busy}>
+        <option value="">Select an intent</option>
+        {intents.map(({ id, intent: { order } }) => <option value={id} key={id}>{order.trader.slice(0, 10)}… #{order.nonce}</option>)}
+      </select></label>
+      <button disabled={!current || busy} onClick={() => void verify()}>{busy ? "Checking…" : "Verify signature"}</button>
+      {result && <p role="status" className="feedback">{result}</p>}
+      {message && <details><summary>Signed payload</summary><pre>{message}</pre></details>}
+    </div>
+  </Pane>;
+}

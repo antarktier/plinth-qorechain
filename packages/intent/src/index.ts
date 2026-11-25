@@ -7,7 +7,7 @@ import {
   type MessageSignature,
 } from "@qorechain/qoresign";
 import type { KeyPair } from "@qorechain/pqc";
-import { encodeAbiParameters, hexToBytes, type Address } from "viem";
+import { encodeAbiParameters, hexToBytes, parseAbi, type Address } from "viem";
 
 export const NATIVE_CHAIN_ID = "qorechain-diana";
 export const EVM_CHAIN_ID = 9800n;
@@ -31,6 +31,13 @@ export interface BatchIntent {
   /** Maximum buy-token solver fee for a full fill. */
   maxSolverFee: bigint;
 }
+
+export const batchAbi = parseAbi([
+  "struct Order { address trader; address sellToken; address buyToken; uint256 sellAmount; uint256 minBuyAmount; uint64 deadline; uint64 nonce; address settlement; uint256 chainId; }",
+  "struct BatchIntent { Order order; uint256 maxSolverFee; }",
+  "struct Fill { uint256 sellAmount; uint256 buyAmount; uint256 solverFee; }",
+  "function settleBatch(BatchIntent[] intents, bytes[] signatures, Fill[] fills)",
+]);
 
 const intentFields = [
   { type: "address" }, { type: "address" }, { type: "address" },

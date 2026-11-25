@@ -39,6 +39,7 @@ const options: SolverServerOptions = {
   solver,
   escrowBalance: rpc ? onChainEscrow : () => offlineBalance,
   maxIntents: 65,
+  collectFees: process.env.SOLVER_COLLECT_FEES === "true",
 };
 if (rpc) {
   options.nonceUsed = (trader, nonce) => publicClient.readContract({

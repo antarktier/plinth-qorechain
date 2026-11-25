@@ -14,7 +14,8 @@
     "diana:register": "tsx scripts/diana.ts register-pqc",
     "diana:windows": "tsx scripts/diana.ts open-windows",
     "diana:deploy": "tsx scripts/diana.ts deploy",
-    "diana:demo": "tsx scripts/diana.ts live-ring-demo"
+    "diana:demo": "tsx scripts/diana.ts live-ring-demo",
+    "devnet": "tsx scripts/local-devnet.ts"
   },
   "dependencies": {
     "@plinth/intent": "workspace:*",

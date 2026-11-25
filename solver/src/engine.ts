@@ -1,5 +1,5 @@
-import { EVM_CHAIN_ID, type BatchIntent } from "@plinth/intent";
-import { encodeFunctionData, isAddress, isHex, maxUint256, parseAbi, zeroAddress, type Address, type Hex } from "viem";
+import { batchAbi, EVM_CHAIN_ID, type BatchIntent } from "@plinth/intent";
+import { encodeFunctionData, isAddress, isHex, maxUint256, zeroAddress, type Address, type Hex } from "viem";
 import { init, type Arith, type IntNum } from "z3-solver";
 
 export interface SignedBatchIntent {
@@ -29,12 +29,7 @@ export interface SolveOptions {
   maxIntents?: number;
 }
 
-export const batchAbi = parseAbi([
-  "struct Order { address trader; address sellToken; address buyToken; uint256 sellAmount; uint256 minBuyAmount; uint64 deadline; uint64 nonce; address settlement; uint256 chainId; }",
-  "struct BatchIntent { Order order; uint256 maxSolverFee; }",
-  "struct Fill { uint256 sellAmount; uint256 buyAmount; uint256 solverFee; }",
-  "function settleBatch(BatchIntent[] intents, bytes[] signatures, Fill[] fills)",
-]);
+export { batchAbi } from "@plinth/intent";
 
 const maxUint64 = (1n << 64n) - 1n;
 let z3: ReturnType<typeof init> | undefined;

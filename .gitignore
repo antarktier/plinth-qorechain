@@ -7,3 +7,6 @@ cache/
 .env*
 !.env.example
 keys/
+
+app/playwright-report/
+app/test-results/
