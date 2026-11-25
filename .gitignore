@@ -4,6 +4,6 @@ dist/
 out/
 cache/
 .codegraph/
-.env
-.env.*
+.env*
 !.env.example
+keys/
