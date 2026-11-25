@@ -12,6 +12,7 @@
     "diana:accounts": "tsx scripts/diana.ts generate-accounts",
     "diana:status": "tsx scripts/diana.ts check-balances",
     "diana:register": "tsx scripts/diana.ts register-pqc",
+    "diana:fund": "tsx scripts/diana.ts fund",
     "diana:windows": "tsx scripts/diana.ts open-windows",
     "diana:deploy": "tsx scripts/diana.ts deploy",
     "diana:demo": "tsx scripts/diana.ts live-ring-demo",

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { EVM_CHAIN_ID, NATIVE_CHAIN_ID, signBatchIntent, verifyBatchIntent } from "@plinth/intent";
 import { batchAbi, solveBatch } from "@plinth/solver";
 import {
-  calculateFee, generateMnemonic, openEvmWindowMsg, qorechainRegistry, RestClient,
+  calculateFee, generateMnemonic, msg, openEvmWindowMsg, qorechainRegistry, RestClient,
   signClassicalEth, signHybridEth, waitForTx,
 } from "@qorechain/sdk";
 import {
@@ -123,10 +123,21 @@ function checkRegistered(account: DianaAccount, status: Awaited<ReturnType<typeo
   `${account.role}: registered ML-DSA-87 key does not match recovery material or lacks proof of possession`);
 }
 
-async function sendNative(account: DianaAccount, message: ReturnType<typeof buildRegisterPqKeyMessage>, hybrid: boolean) {
+function nativeFee() {
   const fee = calculateFee("350000", process.env.DIANA_NATIVE_GAS_PRICE ?? "0.15uqor");
   assert(fee.amount[0].denom === "uqor", "Expected fee denomination uqor");
-  if (await nativeBalance(account) < BigInt(fee.amount[0].amount)) {
+  return fee;
+}
+
+async function sendNative(
+  account: DianaAccount,
+  message: ReturnType<typeof buildRegisterPqKeyMessage>,
+  hybrid: boolean,
+  transferAmount = 0n,
+) {
+  const fee = nativeFee();
+  if (await nativeBalance(account) < BigInt(fee.amount[0].amount) + transferAmount) {
+    assert(transferAmount === 0n, `Insufficient QOR in ${account.bech32} for transfer plus gas`);
     console.log(`${account.role}: fund ${account.bech32} with at least ${fee.amount[0].amount} uqor for native gas`);
     return false;
   }
@@ -147,9 +158,45 @@ async function sendNative(account: DianaAccount, message: ReturnType<typeof buil
   });
   const result = await broadcastTx({ rest, txBytes: signed.txRawBytes });
   assert(result.code === 0, `Native broadcast rejected (${result.codespace}/${result.code}): ${result.log}`);
-  printTx(account.role, result.txhash);
+  if (transferAmount === 0n) printTx(account.role, result.txhash);
   await waitForTx(lcd, result.txhash);
   return true;
+}
+
+async function fundTraders([deployer, ...traders]: DianaAccount[]) {
+  const configured = process.env.DIANA_TRADER_TARGET_UQOR ?? "2000000";
+  assert(/^\d+$/.test(configured), "DIANA_TRADER_TARGET_UQOR must be a positive integer");
+  const target = BigInt(configured);
+  assert(target > 0n, "DIANA_TRADER_TARGET_UQOR must be a positive integer");
+
+  const transfers = await Promise.all(traders.map(async (trader) => ({
+    trader,
+    amount: target - await nativeBalance(trader),
+  })));
+  const pending = transfers.filter(({ trader, amount }) => {
+    if (amount > 0n) return true;
+    console.log(`${trader.bech32} already has at least ${target} uqor`);
+    return false;
+  });
+  if (pending.length === 0) return;
+
+  const fee = BigInt(nativeFee().amount[0].amount);
+  const required = pending.reduce((total, { amount }) => total + amount + fee, 0n);
+  assert(await nativeBalance(deployer) >= required, `${deployer.bech32} needs at least ${required} uqor for transfers and gas`);
+  checkRegistered(deployer, await keyStatus(deployer));
+  for (const { trader, amount } of pending) {
+    const message = registry.encodeAsAny(msg.bank.send({
+      fromAddress: deployer.bech32,
+      toAddress: trader.bech32,
+      amount: [{ denom: "uqor", amount: String(amount) }],
+    }));
+    try {
+      await sendNative(deployer, message, true, amount);
+    } catch {
+      throw new Error(`Could not confirm transfer of ${amount} uqor from ${deployer.bech32} to ${trader.bech32}. Check balances and transaction history before retrying.`);
+    }
+    console.log(`${deployer.bech32} sent ${amount} uqor to ${trader.bech32}`);
+  }
 }
 
 async function registerAccounts(accounts: DianaAccount[]) {
@@ -399,7 +446,7 @@ async function main() {
   const [command, ...flags] = process.argv.slice(2).filter((arg) => arg !== "--");
   const allowed = command === "generate-accounts" ? ["--force", "--public-only"] : command === "open-windows" ? ["--deploy"] : [];
   assert(flags.every((flag) => allowed.includes(flag)), "Unknown command option");
-  const commands = ["generate-accounts", "check-balances", "register-pqc", "open-windows", "deploy", "live-ring-demo"];
+  const commands = ["generate-accounts", "check-balances", "register-pqc", "fund", "open-windows", "deploy", "live-ring-demo"];
   assert(commands.includes(command), `Choose a Diana command: ${commands.join(", ")}`);
   mkdirSync("keys", { recursive: true, mode: 0o700 });
   const lock = "keys/.diana-lock";
@@ -420,6 +467,7 @@ async function main() {
     await verifyNetwork();
     if (command === "check-balances") return await showStatus(accounts);
     if (command === "register-pqc") return await registerAccounts(accounts);
+    if (command === "fund") return await fundTraders(accounts);
     const deployment = deploymentFor(accounts[0]);
     if (command === "open-windows") return await openWindows(accounts, deployment, flags.includes("--deploy"));
     if (command === "deploy") return await deploy(accounts[0], deployment);
