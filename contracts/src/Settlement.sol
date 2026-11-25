@@ -16,6 +16,23 @@ contract Settlement {
     mapping(address trader => mapping(uint256 word => uint256 bitmap)) private usedNonces;
     bool private entered;
 
+    struct Fill {
+        uint256 sellAmount;
+        uint256 buyAmount;
+        uint256 solverFee;
+    }
+
+    struct Movement {
+        address account;
+        address token;
+        uint256 debits;
+        uint256 credits;
+        bool occupied;
+    }
+
+    error InvalidBatch();
+    error FeeAboveMaximum();
+    error UnbalancedToken(address token);
     error Reentrancy();
     error WrongSettlement();
     error WrongChain();
@@ -41,6 +58,18 @@ contract Settlement {
         address buyToken,
         uint256 sellAmount,
         uint256 buyAmount
+    );
+
+    event BatchSettled(address indexed solver, uint256 intentCount);
+    event BatchIntentFilled(
+        address indexed trader,
+        uint64 indexed nonce,
+        address indexed solver,
+        address sellToken,
+        address buyToken,
+        uint256 sellAmount,
+        uint256 buyAmount,
+        uint256 solverFee
     );
 
     modifier nonReentrant() {
@@ -119,6 +148,113 @@ contract Settlement {
         _emitFill(second, first.trader, first.sellAmount);
     }
 
+    /// @notice Settle V2 orders using net escrow. A partial fill consumes its nonce.
+    /// @dev The sell debit funds other orders. The buy credit is net of the buy-token solver fee.
+    function settleBatch(IntentLib.BatchIntent[] calldata intents, bytes[] calldata signatures, Fill[] calldata fills)
+        external
+        nonReentrant
+    {
+        uint256 count = intents.length;
+        if (count < 2 || signatures.length != count || fills.length != count) revert InvalidBatch();
+
+        // Each fill touches at most two assets and three account/asset pairs.
+        Movement[] memory totals = new Movement[](count * 4 + 1);
+        Movement[] memory movements = new Movement[](count * 6 + 1);
+        for (uint256 i; i < count; ++i) {
+            _consumeBatchIntent(intents[i], signatures[i], fills[i]);
+            _recordFill(totals, movements, intents[i].order, fills[i]);
+        }
+        for (uint256 i; i < totals.length; ++i) {
+            Movement memory total = totals[i];
+            if (total.debits != total.credits) revert UnbalancedToken(total.token);
+        }
+        for (uint256 i; i < movements.length; ++i) {
+            Movement memory item = movements[i];
+            if (item.debits > item.credits) {
+                _debit(item.account, item.token, item.debits - item.credits);
+            } else if (item.credits > item.debits) {
+                escrowBalance[item.account][item.token] += item.credits - item.debits;
+            }
+        }
+        emit BatchSettled(msg.sender, count);
+    }
+
+    function _consumeBatchIntent(IntentLib.BatchIntent calldata intent, bytes calldata signature, Fill calldata fill)
+        private
+    {
+        IntentLib.Intent calldata order = intent.order;
+        _validate(order);
+        if (
+            order.trader == address(0) || order.minBuyAmount == 0 || fill.sellAmount == 0
+                || fill.sellAmount > order.sellAmount || fill.buyAmount == 0
+        ) revert InvalidQuantity();
+
+        if (_productLess(fill.buyAmount, order.sellAmount, order.minBuyAmount, fill.sellAmount)) {
+            revert PriceBelowMinimum();
+        }
+        if (_productLess(intent.maxSolverFee, fill.sellAmount, fill.solverFee, order.sellAmount)) {
+            revert FeeAboveMaximum();
+        }
+
+        if (!IntentLib.verifyBatchIntentSignature(intent, signature)) revert InvalidSignature();
+        _markUsed(order);
+    }
+
+    function _recordFill(
+        Movement[] memory totals,
+        Movement[] memory movements,
+        IntentLib.Intent calldata order,
+        Fill calldata fill
+    ) private {
+        _record(movements, order.trader, order.sellToken, fill.sellAmount, 0);
+        _record(movements, order.trader, order.buyToken, 0, fill.buyAmount);
+        if (fill.solverFee != 0) _record(movements, msg.sender, order.buyToken, 0, fill.solverFee);
+
+        _record(totals, address(0), order.sellToken, fill.sellAmount, 0);
+        _record(totals, address(0), order.buyToken, 0, fill.buyAmount + fill.solverFee);
+        emit BatchIntentFilled(
+            order.trader,
+            order.nonce,
+            msg.sender,
+            order.sellToken,
+            order.buyToken,
+            fill.sellAmount,
+            fill.buyAmount,
+            fill.solverFee
+        );
+    }
+
+    function _record(Movement[] memory movements, address account, address token, uint256 debit, uint256 credit)
+        private
+        pure
+    {
+        uint256 index = uint256(keccak256(abi.encode(account, token))) % movements.length;
+        while (movements[index].occupied) {
+            Movement memory existing = movements[index];
+            if (existing.account == account && existing.token == token) break;
+            index = (index + 1) % movements.length;
+        }
+        Movement memory item = movements[index];
+        item.account = account;
+        item.token = token;
+        item.occupied = true;
+        item.debits += debit;
+        item.credits += credit;
+    }
+
+    // Compare the full 512-bit products so uint256 orders retain exact price and fee bounds.
+    function _productLess(uint256 a, uint256 b, uint256 c, uint256 d) private pure returns (bool less) {
+        assembly ("memory-safe") {
+            let lhs := mul(a, b)
+            let rhs := mul(c, d)
+            let lhsMod := mulmod(a, b, not(0))
+            let rhsMod := mulmod(c, d, not(0))
+            let lhsHigh := sub(sub(lhsMod, lhs), lt(lhsMod, lhs))
+            let rhsHigh := sub(sub(rhsMod, rhs), lt(rhsMod, rhs))
+            less := or(lt(lhsHigh, rhsHigh), and(eq(lhsHigh, rhsHigh), lt(lhs, rhs)))
+        }
+    }
+
     function _exchange(IntentLib.Intent calldata intent, address counterparty, uint256 buyAmount) private {
         _debit(intent.trader, intent.sellToken, intent.sellAmount);
         _debit(counterparty, intent.buyToken, buyAmount);
@@ -128,15 +264,22 @@ contract Settlement {
     }
 
     function _consume(IntentLib.Intent calldata intent, bytes calldata signature, uint256 buyAmount) private {
+        _validate(intent);
+        if (intent.sellAmount == 0 || buyAmount == 0) revert InvalidQuantity();
+        if (buyAmount < intent.minBuyAmount) revert PriceBelowMinimum();
+        if (!IntentLib.verifyIntentSignature(intent, signature)) revert InvalidSignature();
+        _markUsed(intent);
+    }
+
+    function _validate(IntentLib.Intent calldata intent) private view {
         if (intent.settlement != address(this)) revert WrongSettlement();
         if (intent.chainId != DIANA_CHAIN_ID || intent.chainId != block.chainid) revert WrongChain();
         if (block.timestamp > intent.deadline) revert Expired();
         if (intent.sellToken == intent.buyToken) revert InvalidAssets();
-        if (intent.sellAmount == 0 || buyAmount == 0) revert InvalidQuantity();
-        if (buyAmount < intent.minBuyAmount) revert PriceBelowMinimum();
         if (nonceUsed(intent.trader, intent.nonce)) revert NonceUsed();
-        if (!IntentLib.verifyIntentSignature(intent, signature)) revert InvalidSignature();
+    }
 
+    function _markUsed(IntentLib.Intent calldata intent) private {
         usedNonces[intent.trader][intent.nonce >> 8] |= uint256(1) << uint8(intent.nonce);
     }
 

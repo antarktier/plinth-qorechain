@@ -16,6 +16,9 @@ interface Vm {
     function parseJsonBytes(string calldata json, string calldata key) external pure returns (bytes memory);
     function parseUint(string calldata value) external pure returns (uint256);
     function expectRevert(bytes calldata revertData) external;
+    function expectPartialRevert(bytes4 selector) external;
+    function mockCall(address callee, bytes calldata data, bytes calldata returnData) external;
+    function parseJsonBytesArray(string calldata json, string calldata key) external pure returns (bytes[] memory);
 }
 
 contract MockQorePQC is IQorePQC {

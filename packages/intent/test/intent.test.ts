@@ -3,7 +3,10 @@ import { mldsa87 } from "@qorechain/pqc";
 import { addressFromBytes, classicalKeyFromPrivate, signMessage } from "@qorechain/qoresign";
 import { bytesToHex, hexToBytes } from "viem";
 import { expect, test } from "vitest";
-import { encodeIntent, intentMessageBytes, signIntent, verifyIntent } from "../src/index.js";
+import {
+  batchIntentMessageBytes, encodeIntent, intentMessageBytes, signBatchIntent, signIntent,
+  verifyBatchIntent, verifyIntent,
+} from "../src/index.js";
 import { sampleIntent } from "./sample-intent.js";
 
 const classicalKey = classicalKeyFromPrivate(hexToBytes(
@@ -54,4 +57,16 @@ test("keeps the committed Solidity fixture in sync with the TypeScript sample", 
   )));
   expect(fixture.encoded).toBe(bytesToHex(encodeIntent(sampleIntent)));
   expect(fixture.message).toBe(bytesToHex(intentMessageBytes(sampleIntent)));
+});
+
+test("binds the V2 fee cap and keeps V1 and V2 signatures distinct", () => {
+  const intent = { order: sampleIntent, maxSolverFee: 100n };
+  const batchSignature = signBatchIntent(intent, classicalKey, pqKey);
+  expect(verifyBatchIntent(intent, batchSignature, pqKey.publicKey)).toBe(true);
+  expect(verifyBatchIntent({ ...intent, maxSolverFee: 101n }, batchSignature, pqKey.publicKey)).toBe(false);
+  expect(verifyBatchIntent(intent, signature, pqKey.publicKey)).toBe(false);
+  expect(verifyIntent(sampleIntent, batchSignature, pqKey.publicKey)).toBe(false);
+  expect(mldsa87.verify(
+    pqKey.publicKey, batchIntentMessageBytes(intent), Buffer.from(batchSignature.pq!.signature, "base64"),
+  )).toBe(true);
 });
