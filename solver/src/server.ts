@@ -34,6 +34,7 @@ export interface SolverServerOptions {
     receipt(hash: Hex): Promise<{ status: "success" | "reverted" }>;
   };
   intervalMs?: number;
+  config?: () => object | undefined;
   now?: () => bigint;
 }
 
@@ -69,12 +70,11 @@ function base64(value: unknown, length: number): string {
   return value;
 }
 
-function parseIntent(input: unknown) {
-  const { intent: raw, signature: envelope, pqPublicKey } = object(input);
-  const { order: rawOrder, maxSolverFee } = object(raw);
+function parseOrder(input: unknown): BatchIntent {
+  const { order: rawOrder, maxSolverFee } = object(input);
   const order = object(rawOrder);
   const uint64 = (1n << 64n) - 1n;
-  const intent: BatchIntent = {
+  return {
     order: {
       trader: address(order.trader, "trader"),
       sellToken: address(order.sellToken, "sellToken"),
@@ -88,6 +88,11 @@ function parseIntent(input: unknown) {
     },
     maxSolverFee: uint(maxSolverFee, "maxSolverFee"),
   };
+}
+
+function parseIntent(input: unknown) {
+  const { intent: raw, signature: envelope, pqPublicKey } = object(input);
+  const intent = parseOrder(raw);
   const { signatureType, classical: rawClassical, pq: rawPq } = object(envelope);
   const classical = object(rawClassical);
   const pq = object(rawPq);
@@ -161,11 +166,8 @@ export function createSolverServer(options: SolverServerOptions) {
 
   async function accept(input: unknown) {
     const { intent, signature, publicKey, pqSignature } = parseIntent(input);
+    validateDomain(intent);
     const { order } = intent;
-    if (order.chainId !== EVM_CHAIN_ID || order.settlement !== settlement) invalid("Incorrect intent domain");
-    if (order.trader === zeroAddress || order.sellToken === order.buyToken
-      || !order.sellAmount || !order.minBuyAmount) invalid("Invalid trader, assets, or quantities");
-
     const id = intentId(intent);
     const check = () => {
       if (order.deadline < now()) invalid("Intent expired");
@@ -183,10 +185,24 @@ export function createSolverServer(options: SolverServerOptions) {
     return entry;
   }
 
-  async function build() {
-    prune();
-    // shortcut: pool and batch history are process-local, add storage before running replicas.
-    const active = [...intents.values()].filter((entry) => entry.status === "open");
+  function validateDomain({ order }: BatchIntent) {
+    if (order.chainId !== EVM_CHAIN_ID || order.settlement !== settlement) invalid("Incorrect intent domain");
+    if (order.trader === zeroAddress || order.sellToken === order.buyToken
+      || !order.sellAmount || !order.minBuyAmount) invalid("Invalid trader, assets, or quantities");
+
+  }
+
+  const openIntents = () => [...intents.values()].filter((entry) => entry.status === "open");
+
+  // Keep WASM model construction and optimization in the same serialized section.
+  let estimateTail: Promise<unknown> = Promise.resolve();
+  function estimate(active: SignedBatchIntent[]) {
+    const result = estimateTail.then(() => estimateSnapshot(active));
+    estimateTail = result.catch(() => {});
+    return result;
+  }
+
+  async function estimateSnapshot(active: SignedBatchIntent[]) {
     if (active.length < 2) return null;
     const escrowBalance = options.escrowSnapshot ? await options.escrowSnapshot() : options.escrowBalance;
     const balances = new Map<string, Promise<bigint>>();
@@ -201,10 +217,15 @@ export function createSolverServer(options: SolverServerOptions) {
       const { trader, nonce } = entry.intent.order;
       return await options.nonceUsed!(trader, nonce) ? null : entry;
     }))).filter((entry) => entry !== null) : active;
-    const payload = await solveBatch(candidates, {
+    return solveBatch(candidates, {
       solver, settlement, timestamp: now(), maxIntents: options.maxIntents, collectFees: options.collectFees,
       escrowBalance: (trader, token) => snapshot.get(trader + token) ?? 0n,
     });
+  }
+
+  async function build() {
+    prune();
+    const payload = await estimate(openIntents());
     prune();
     if (!payload) return null;
     const ids = payload.args[0].map(intentId);
@@ -251,7 +272,30 @@ export function createSolverServer(options: SolverServerOptions) {
     }).finally(() => { solving = undefined; });
   }
 
+  let quoting = false;
+  async function quote(input: unknown) {
+    const intent = parseOrder(input);
+    validateDomain(intent);
+    const id = intentId(intent);
+    if (intent.order.deadline < now()) invalid("Intent expired");
+    if (intents.has(id)) throw new RequestError(409, "Trader nonce already in pool");
+    if (quoting) throw new RequestError(429, "Another quote is in progress");
+    quoting = true;
+    try {
+      const draft = { intent, signature: `0x${"00".repeat(ML_DSA_87_SIGNATURE_LENGTH)}` as Hex };
+      const payload = await estimate([...openIntents(), draft]);
+      const index = payload?.args[0].findIndex((item) => intentId(item) === id) ?? -1;
+      return { fill: index < 0 ? null : payload!.args[2][index] };
+    } finally {
+      quoting = false;
+    }
+  }
+
   const server = createServer(async (request, response) => {
+    response.setHeader("Access-Control-Allow-Origin", "*");
+    response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    if (request.method === "OPTIONS") { response.writeHead(204).end(); return; }
     const reply = (status: number, body: unknown) => {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(json(body));
@@ -261,9 +305,14 @@ export function createSolverServer(options: SolverServerOptions) {
       prune();
       if (request.method === "POST") {
         if (path === "/intents") return reply(201, await accept(await readJson(request)));
+        if (path === "/quote") return reply(200, await quote(await readJson(request)));
         if (path === "/solve") return reply(200, await solve());
       }
       if (request.method === "GET") {
+        if (path === "/config" || path === "/ready") {
+          const config = options.config?.();
+          if (config) return reply(200, path === "/ready" ? { ready: true } : config);
+        }
         if (path === "/intents") return reply(200, [...intents.values()]);
         if (path === "/batches") return reply(200, [...batches.values()]);
         if (path === "/status") {

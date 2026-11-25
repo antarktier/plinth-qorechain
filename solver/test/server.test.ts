@@ -94,6 +94,18 @@ describe("solver HTTP API", () => {
     expect((await get("/intents/missing")).status).toBe(404);
   });
 
+  it("estimates an unsigned ring leg without reserving it", async () => {
+    const { post, get } = await start();
+    for (const index of [1, 2]) expect((await post("/intents", signedOrder(index))).status).toBe(201);
+    const { intent } = signedOrder();
+    const quote = await post("/quote", intent);
+    expect(quote.headers.get("access-control-allow-origin")).toBe("*");
+    expect(await quote.json()).toEqual({ fill: { sellAmount: "10", buyAmount: "10", solverFee: "0" } });
+    expect(await (await get("/batches")).json()).toEqual([]);
+    expect(await (await get("/status")).json()).toMatchObject({ poolDepth: 2 });
+    expect((await post("/intents", signedOrder())).status).toBe(201);
+  });
+
   it("uses the configured chain key and rejects consumed on-chain nonces", async () => {
     const { pqPublicKey, ...order } = signedOrder();
     const keyResolver = vi.fn(async () => hexToBytes(pqPublicKey));

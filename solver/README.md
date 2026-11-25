@@ -58,11 +58,14 @@ Use a JSON body of the form `{ intent: { order, maxSolverFee }, signature, pqPub
 | Endpoint | Result |
 | --- | --- |
 | `POST /intents` | `201` on acceptance, `400` for malformed, expired, wrong-domain, or invalid signatures, and `409` for duplicate or consumed nonces |
+| `POST /quote` | Estimate a draft against open orders and current escrow. Send unsigned `{ order, maxSolverFee }` and receive `{ fill: { sellAmount, buyAmount, solverFee } }` or `{ fill: null }`. |
 | `GET /intents`, `GET /intents/:id` | Pool entries with `open`, `matched`, `settled`, or `expired` status |
 | `POST /solve` | Build and optionally submit a batch immediately. Returns the batch or JSON `null` if no fill is feasible |
 | `GET /batches`, `GET /batches/:id` | Batch status, intent IDs, `payload.args`, `payload.data`, and any transaction hash, receipt, or failure |
 | `GET /status` | Open pool depth, counts by intent and batch status, solver and Settlement addresses, chain ID, uptime, dry-run flag, and last error |
 | `WS /ws` | JSON messages of the form `{ type, data }` for `intent.accepted`, `intent.expired`, `batch.built`, `batch.submitted`, `batch.settled`, and `batch.failed` |
+
+The HTTP API supports browser CORS preflight. Quotes do not reserve orders or submit transactions. Amounts and fees are returned in token base units.
 
 The solver checks for matches every five seconds by default. Reads and solves also mark expired open entries. A dry-run batch reserves its matched intents so it can be inspected without rebuilding the same batch each tick. Failed sends and confirmed reverts reopen eligible intents. If a submission has a hash but its receipt cannot be determined, the server records the failure and keeps its intents reserved. Pool and batch history live in process memory. The WebSocket streams events from the time of connection. Use HTTP to load current state.
 
