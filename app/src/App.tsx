@@ -38,12 +38,12 @@ const diana: Network = {
   rpc: env.VITE_DIANA_RPC_URL || "https://evm-testnet.qore.host",
   rest: env.VITE_DIANA_REST_URL || "https://api-testnet.qore.host",
   solver: env.VITE_DIANA_SOLVER_URL || "",
-  settlement: getAddress(env.VITE_DIANA_SETTLEMENT || "0x59f93023192F023F041a088612c7eBF6217de452"),
+  settlement: getAddress(env.VITE_DIANA_SETTLEMENT || "0x95A8fF5Ba45Ce746e7A865C7d0e4BcDAAfe531dE"),
   assets: [
     QOR,
     ...(env.VITE_DIANA_ASSETS ? (JSON.parse(env.VITE_DIANA_ASSETS) as Asset[]) : dianaAssets),
   ],
-  fromBlock: env.VITE_DIANA_FROM_BLOCK || "10706787",
+  fromBlock: env.VITE_DIANA_FROM_BLOCK || "10758650",
 };
 
 type Status = {

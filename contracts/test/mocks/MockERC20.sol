@@ -9,7 +9,8 @@ contract MockERC20 {
         Standard,
         ReturnFalse,
         NoReturn,
-        Fee
+        Fee,
+        NonCanonicalTrue
     }
 
     Behavior public behavior;
@@ -35,13 +36,19 @@ contract MockERC20 {
         return _transfer(from, to, amount);
     }
 
-    function _transfer(address from, address to, uint256 amount) private returns (bool) {
+    function _transfer(address from, address to, uint256 amount) internal virtual returns (bool) {
         if (behavior == Behavior.ReturnFalse) return false;
         balanceOf[from] -= amount;
         balanceOf[to] += behavior == Behavior.Fee ? amount - 1 : amount;
         if (behavior == Behavior.NoReturn) {
             assembly ("memory-safe") {
                 return(0, 0)
+            }
+        }
+        if (behavior == Behavior.NonCanonicalTrue) {
+            assembly ("memory-safe") {
+                mstore(0, 2)
+                return(0, 32)
             }
         }
         return true;

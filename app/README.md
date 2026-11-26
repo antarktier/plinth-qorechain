@@ -25,10 +25,10 @@ Diana mode defaults to the [live Plinth deployment](../README.md#live-on-qorecha
 
 | Setting                 | Value                                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `VITE_DIANA_SETTLEMENT` | Settlement EVM address. Defaults to the live Plinth Settlement.                                                        |
+| `VITE_DIANA_SETTLEMENT` | Settlement EVM address. Defaults to `0x95A8fF5Ba45Ce746e7A865C7d0e4BcDAAfe531dE`.                                      |
 | `VITE_DIANA_SOLVER_URL` | Optional Plinth solver base URL with browser-accessible HTTP and WebSocket                                             |
 | `VITE_DIANA_ASSETS`     | JSON array of ERC-20 objects with `symbol`, `address`, and `decimals`. Defaults to PLB and PLC with six decimals each. |
-| `VITE_DIANA_FROM_BLOCK` | First block to scan for settlements. Defaults to `10706787`, which includes the live demo ring.                        |
+| `VITE_DIANA_FROM_BLOCK` | First block to scan for settlements. Defaults to the remediated Settlement deployment block, `10758650`.               |
 | `VITE_DIANA_RPC_URL`    | Defaults to `https://evm-testnet.qore.host`                                                                            |
 | `VITE_DIANA_REST_URL`   | Defaults to `https://api-testnet.qore.host`                                                                            |
 

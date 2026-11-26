@@ -9,6 +9,7 @@ interface IERC20Escrow {
     function transferFrom(address from, address to, uint256 amount) external returns (bool);
 }
 
+/// @dev Escrow is self-service. Any caller can submit settlement with valid signed intents.
 contract Settlement {
     uint256 private constant DIANA_CHAIN_ID = 9800;
 
@@ -92,11 +93,11 @@ contract Settlement {
     function depositToken(address token, uint256 amount) external nonReentrant {
         if (amount == 0) revert InvalidQuantity();
         uint256 beforeBalance = _tokenBalance(token, address(this));
+        escrowBalance[msg.sender][token] += amount;
         _transferToken(token, abi.encodeCall(IERC20Escrow.transferFrom, (msg.sender, address(this), amount)));
         uint256 afterBalance = _tokenBalance(token, address(this));
         if (afterBalance < beforeBalance || afterBalance - beforeBalance != amount) revert InexactTransfer();
 
-        escrowBalance[msg.sender][token] += amount;
         emit Deposited(msg.sender, token, amount);
     }
 
@@ -225,25 +226,23 @@ contract Settlement {
     }
 
     function _record(Movement[] memory movements, address account, address token, uint256 debit, uint256 credit)
-        private
+        internal
         pure
     {
         uint256 index = uint256(keccak256(abi.encode(account, token))) % movements.length;
-        while (movements[index].occupied) {
-            Movement memory existing = movements[index];
-            if (existing.account == account && existing.token == token) break;
+        for (uint256 probes; probes < movements.length; ++probes) {
+            Movement memory item = movements[index];
+            if (!item.occupied || (item.account == account && item.token == token)) {
+                movements[index] = Movement(account, token, item.debits + debit, item.credits + credit, true);
+                return;
+            }
             index = (index + 1) % movements.length;
         }
-        Movement memory item = movements[index];
-        item.account = account;
-        item.token = token;
-        item.occupied = true;
-        item.debits += debit;
-        item.credits += credit;
+        revert InvalidBatch();
     }
 
     // Compare the full 512-bit products so uint256 orders retain exact price and fee bounds.
-    function _productLess(uint256 a, uint256 b, uint256 c, uint256 d) private pure returns (bool less) {
+    function _productLess(uint256 a, uint256 b, uint256 c, uint256 d) internal pure returns (bool less) {
         assembly ("memory-safe") {
             let lhs := mul(a, b)
             let rhs := mul(c, d)
@@ -296,6 +295,7 @@ contract Settlement {
     }
 
     function _transferToken(address token, bytes memory data) private {
+        if (token.code.length == 0) revert TransferFailed();
         (bool ok, bytes memory result) = token.call(data);
         if (!ok || (result.length != 0 && (result.length != 32 || abi.decode(result, (uint256)) != 1))) {
             revert TransferFailed();

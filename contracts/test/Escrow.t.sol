@@ -59,6 +59,23 @@ contract EscrowTest is QorePQCMockTest {
         assert(settlement.escrowBalance(address(this), address(fUSD)) == amount - withdrawal);
     }
 
+    function test_TokenCallbacksCannotReenterEscrowOrSettlement() public {
+        CallbackToken token = new CallbackToken(settlement);
+        token.mint(address(this), 10);
+        token.approve(address(settlement), 10);
+
+        settlement.depositToken(address(token), 10);
+        assert(token.callbacks() == 1);
+        assert(settlement.escrowBalance(address(this), address(token)) == 10);
+
+        settlement.withdraw(address(token), 4);
+        assert(token.callbacks() == 2);
+        assert(settlement.escrowBalance(address(this), address(token)) == 6);
+        assert(settlement.escrowBalance(address(token), address(token)) == 0);
+        assert(token.balanceOf(address(settlement)) == 6);
+        assert(token.balanceOf(address(this)) == 4);
+    }
+
     function test_RejectsZeroAmounts() public {
         vm.expectRevert(abi.encodeWithSelector(Settlement.InvalidQuantity.selector));
         settlement.depositNative();
@@ -79,12 +96,30 @@ contract EscrowTest is QorePQCMockTest {
         settlement.depositToken(address(0xbeef), 10);
     }
 
+    function test_WithdrawalRejectsMissingTokenCode() public {
+        depositToken(10);
+        vm.etch(address(fUSD), hex"");
+        vm.expectRevert(abi.encodeWithSelector(Settlement.TransferFailed.selector));
+        settlement.withdraw(address(fUSD), 10);
+        assert(settlement.escrowBalance(address(this), address(fUSD)) == 10);
+    }
+
     function test_RejectsFalseReturnWithoutCreditingEscrow() public {
         fUSD.setBehavior(MockERC20.Behavior.ReturnFalse);
         fUSD.mint(address(this), 10);
         fUSD.approve(address(settlement), 10);
         vm.expectRevert(abi.encodeWithSelector(Settlement.TransferFailed.selector));
         settlement.depositToken(address(fUSD), 10);
+        assert(settlement.escrowBalance(address(this), address(fUSD)) == 0);
+    }
+
+    function test_RejectsNonCanonicalReturnAndRollsBackTransfer() public {
+        fUSD.setBehavior(MockERC20.Behavior.NonCanonicalTrue);
+        fUSD.mint(address(this), 10);
+        fUSD.approve(address(settlement), 10);
+        vm.expectRevert(abi.encodeWithSelector(Settlement.TransferFailed.selector));
+        settlement.depositToken(address(fUSD), 10);
+        assert(fUSD.balanceOf(address(this)) == 10);
         assert(settlement.escrowBalance(address(this), address(fUSD)) == 0);
     }
 
@@ -152,5 +187,37 @@ contract EscrowTest is QorePQCMockTest {
         if (ok || keccak256(result) != keccak256(abi.encodeWithSelector(Settlement.Reentrancy.selector))) {
             revert UnexpectedCallbackResult();
         }
+    }
+}
+
+contract CallbackToken is MockERC20 {
+    Settlement private immutable settlement;
+    uint256 public callbacks;
+
+    constructor(Settlement target) {
+        settlement = target;
+    }
+
+    function _transfer(address from, address to, uint256 amount) internal override returns (bool) {
+        bool transferred = super._transfer(from, to, amount);
+        ++callbacks;
+
+        expectGuard(abi.encodeCall(Settlement.depositNative, ()));
+        expectGuard(abi.encodeCall(Settlement.depositToken, (address(this), 1)));
+        expectGuard(abi.encodeCall(Settlement.withdraw, (address(this), 1)));
+        IntentLib.Intent memory order;
+        expectGuard(abi.encodeCall(Settlement.settle, (order, hex"", 1)));
+        expectGuard(abi.encodeCall(Settlement.settleBilateral, (order, hex"", order, hex"")));
+        expectGuard(
+            abi.encodeCall(
+                Settlement.settleBatch, (new IntentLib.BatchIntent[](0), new bytes[](0), new Settlement.Fill[](0))
+            )
+        );
+        return transferred;
+    }
+
+    function expectGuard(bytes memory data) private {
+        (bool ok, bytes memory result) = address(settlement).call(data);
+        assert(!ok && keccak256(result) == keccak256(abi.encodeWithSelector(Settlement.Reentrancy.selector)));
     }
 }

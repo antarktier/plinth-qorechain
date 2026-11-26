@@ -120,6 +120,35 @@ contract SettlementTest is QorePQCMockTest {
         assert(settlement.escrowBalance(address(this), address(fUSD)) == 0);
     }
 
+    function test_NonceBitmapWordEdgesAndTraderIsolation() public {
+        uint64 max = type(uint64).max;
+        uint64[9] memory nonces = [uint64(0), 255, 256, 257, 511, 512, max - 256, max - 255, max];
+        fundTrader(order.sellAmount * nonces.length);
+        fundCounterparty(order.minBuyAmount * nonces.length);
+
+        for (uint256 i; i < nonces.length; ++i) {
+            order.nonce = nonces[i];
+            assert(!settlement.nonceUsed(TRADER, order.nonce));
+            settlement.settle(order, sign(order, TRADER_KEY), order.minBuyAmount);
+            expectFillRevert(Settlement.NonceUsed.selector, order.minBuyAmount);
+        }
+
+        for (uint256 i; i < nonces.length; ++i) {
+            assert(settlement.nonceUsed(TRADER, nonces[i]));
+            assert(!settlement.nonceUsed(address(this), nonces[i]));
+        }
+        assert(!settlement.nonceUsed(TRADER, 1));
+        assert(!settlement.nonceUsed(TRADER, max - 1));
+
+        IntentLib.Intent memory second = matchedOrder();
+        fundCounterparty(second.sellAmount);
+        fundTrader(second.minBuyAmount);
+        vm.prank(TRADER);
+        settlement.settle(second, sign(second, COUNTERPARTY_KEY), second.minBuyAmount);
+        assert(settlement.nonceUsed(address(this), max));
+        assert(settlement.nonceUsed(TRADER, max));
+    }
+
     function test_UnfundedCounterpartyRollsBackTraderDebit() public {
         fundTrader(10);
         expectFillRevert(Settlement.InsufficientEscrow.selector, 20);

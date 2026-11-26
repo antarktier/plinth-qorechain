@@ -29,6 +29,8 @@ Pass the raw payload to QoreX `signArbitrary` or QoreSign `signMessage`. The ML-
 
 ## Settlement and escrow
 
+The [QCAI stage 1 remediation notes](docs/audits/stage1-remediation.md) describe the contract changes and test coverage for the live Settlement.
+
 1. Deposit native test QOR with payable `depositNative()`. For an ERC-20 such as fUSD, approve the settlement contract and call `depositToken(token, amount)` from the account being credited. Use `address(0)` for native QOR in signed intents and balance queries. ERC-20 assets must maintain stable balances and transfer exact amounts.
 2. Set the intent's `settlement` to the contract address and `chainId` to Diana's EVM chain ID, `9800`. Choose an unused nonce for the trader and sign the intent. Nonces can be used out of order and are shared across all settlement entry points.
 3. Use one of the fill methods below. The contract verifies each intent against the trader's current registered ML-DSA-87 key and accepts fills through the signed deadline, inclusive. It emits `IntentFilled` for V1 fills and `BatchIntentFilled` for V2 fills.
@@ -60,11 +62,11 @@ The batch aggregates credits and debits for each escrow account and token before
 
 | Contract   | EVM address                                                                                                                     | Deployment transaction                                                                                                  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Settlement | [`0x59f93023192F023F041a088612c7eBF6217de452`](https://explore.qore.network/address/0x59f93023192F023F041a088612c7eBF6217de452) | [Deploy Settlement](https://explore.qore.network/tx/0x2781db84fbda64ed78e5ea2dc2f1f53b6e7d7e0a70b80c8f0350494748b9cf31) |
+| Settlement | [`0x95A8fF5Ba45Ce746e7A865C7d0e4BcDAAfe531dE`](https://explore.qore.network/address/0x95A8fF5Ba45Ce746e7A865C7d0e4BcDAAfe531dE) | [Deploy Settlement](https://explore.qore.network/tx/0xda9bacd16ddb4bb346edc89c39725aa9aadb0601fd1f923c682b34a1ebb105e6) |
 | PLB        | [`0x51b21E24993802E47F26c7fff2A54B5D043De741`](https://explore.qore.network/address/0x51b21E24993802E47F26c7fff2A54B5D043De741) | [Deploy PLB](https://explore.qore.network/tx/0xe0ff828c94620a25c89503f0118b4fe64f9aecfa36a1b4188bed91d1ecde51c9)        |
 | PLC        | [`0x980D3fec579eFC005f882D30B5AC6cf34c1E0486`](https://explore.qore.network/address/0x980D3fec579eFC005f882D30B5AC6cf34c1E0486) | [Deploy PLC](https://explore.qore.network/tx/0xafe29bc36a38771b16beb0fac450923bf51190ed6893cc3f85369624393bf744)        |
 
-Settlement's native address is `qor1t8unqgce9upr7pq6pzrp93lt7cshmezj3f5csu`. The live three-party ring confirmed in block **10706787**, used **886,092 gas**, and produced **three verified fills**. [Live `settleBatch` transaction](https://explore.qore.network/tx/0x0c441c36aecaa928454b1d52306788fc36a99feb24b11fa6329ad54cb7f72bd3).
+The remediated Settlement was deployed in block **10758650**. The three-party demo ring on the pre-remediation deployment confirmed in block **10706787**, used **886,092 gas**, and produced **three verified fills**. [Pre-remediation `settleBatch` transaction](https://explore.qore.network/tx/0x0c441c36aecaa928454b1d52306788fc36a99feb24b11fa6329ad54cb7f72bd3).
 
 Live `pqcKeyStatus` confirmed registered, possession-proven ML-DSA-87 keys (algorithm ID 1) for all four demo accounts: `deployer`, `traderA`, `traderB`, and `traderC`.
 
