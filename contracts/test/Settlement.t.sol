@@ -44,6 +44,13 @@ contract SettlementTest is QorePQCMockTest {
         expectFillRevert(Settlement.WrongChain.selector, 20);
     }
 
+    function test_RejectsMatchingNonDianaChain() public {
+        vm.chainId(9801);
+        order.chainId = 9801;
+        expectFillRevert(Settlement.WrongChain.selector, 20);
+        assert(!settlement.nonceUsed(order.trader, order.nonce));
+    }
+
     function test_RejectsExpiredIntent() public {
         vm.warp(order.deadline + 1);
         expectFillRevert(Settlement.Expired.selector, 20);

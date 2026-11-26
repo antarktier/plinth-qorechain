@@ -29,7 +29,7 @@ Pass the raw payload to QoreX `signArbitrary` or QoreSign `signMessage`. The ML-
 
 ## Settlement and escrow
 
-The [QCAI stage 1 remediation notes](docs/audits/stage1-remediation.md) describe the contract changes and test coverage for the live Settlement.
+The [QCAI stage 1 remediation notes](docs/audits/stage1-remediation.md) document the fixes in the live Settlement. The [stage 2 response](docs/audits/stage2-response.md) explains how the same contract addresses the six follow-up findings. Both reports scored Settlement 65/100 (HIGH).
 
 1. Deposit native test QOR with payable `depositNative()`. For an ERC-20 such as fUSD, approve the settlement contract and call `depositToken(token, amount)` from the account being credited. Use `address(0)` for native QOR in signed intents and balance queries. ERC-20 assets must maintain stable balances and transfer exact amounts.
 2. Set the intent's `settlement` to the contract address and `chainId` to Diana's EVM chain ID, `9800`. Choose an unused nonce for the trader and sign the intent. Nonces can be used out of order and are shared across all settlement entry points.
